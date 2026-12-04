@@ -291,6 +291,10 @@ function onlineHandleMessage(message) {
       onlineState.leaderboard = message.leaderboard || [];
       if (onlineState.room) onlineState.room.status = 'finished';
       break;
+    case 'identity.linked':
+      onlineState.error = '';
+      notify('Profil gracza połączony z kontem');
+      break;
     case 'server.error':
       onlineState.error = message.message || 'Błąd serwera.';
       break;
@@ -328,6 +332,16 @@ function onlineResume() {
   onlineState.session = saved;
   onlineState.url = saved.url || onlineDefaultUrl();
   onlineConnect({ type: 'room.resume', roomCode: saved.roomCode, token: saved.token });
+}
+
+function onlineLinkAccount() {
+  const accountToken = onlineAccountToken();
+  if (!accountToken) {
+    onlineState.error = 'Najpierw zaloguj konto na tym samym serwerze.';
+    render();
+    return;
+  }
+  onlineSend({ type: 'player.account.link', accountToken });
 }
 
 function onlineToggleReady() {
@@ -385,12 +399,16 @@ function onlineRoomPlayers(room) {
 function onlineLobbyView(room) {
   const self = room.players.find(player => player.id === room.selfId);
   const ready = Boolean(self && self.ready);
+  const linkAccount = self && !self.registered && onlineAccountToken()
+    ? '<button class="btn alt" onclick="onlineLinkAccount()">Połącz profil z kontem</button>'
+    : '';
   return '<section class="panel"><div class="online-room-code"><div><div class="eyebrow">KOD ZAPROSZENIA</div><strong>' +
     esc(room.roomCode) + '</strong></div><button class="btn alt" onclick="navigator.clipboard&&navigator.clipboard.writeText(\'' +
     esc(room.roomCode) + '\').then(()=>notify(\'Kod skopiowany\')).catch(()=>notify(\'Nie udało się skopiować kodu\'))">Kopiuj kod</button></div>' +
     '<p class="note">Przekaż kod pozostałym graczom. Maksymalnie 6 osób.</p><h3>Gracze</h3>' +
     onlineRoomPlayers(room) +
     '<div class="row"><button class="btn alt" onclick="onlineToggleReady()">' + (ready ? '✓ Gotowy — zmień status' : 'Oznacz jako gotowy') + '</button>' +
+    linkAccount +
     (room.isHost ? '<button class="btn" ' + (room.canStart ? '' : 'disabled') + ' onclick="onlineStartMatch()">Rozpocznij grę</button>' : '') +
     '<button class="btn alt" onclick="onlineLeave()">Opuść pokój</button></div>' +
     (room.isHost && !room.canStart ? '<p class="note">Start będzie dostępny, gdy co najmniej dwie osoby będą połączone i gotowe.</p>' : '') +
