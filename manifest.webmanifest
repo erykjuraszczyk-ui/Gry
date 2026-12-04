@@ -1,7 +1,7 @@
 {
-  "name": "Kroniki Półki 3.1 — World Online",
-  "short_name": "Kroniki Online",
-  "description": "Świat gier, kampania, Liga Lokalna i pokoje multiplayer przez Internet.",
+  "name": "Kroniki Półki 3.2 — 3D World",
+  "short_name": "Kroniki 3D",
+  "description": "Trójwymiarowy świat gier, kampania, Liga Lokalna i pokoje multiplayer.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
