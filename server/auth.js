@@ -138,6 +138,11 @@ function createAuthService(options = {}) {
   function checkRateLimit(ipAddress) {
     const key = String(ipAddress || 'unknown');
     const now = Date.now();
+    if (attempts.size > 2000) {
+      for (const [address, record] of attempts) {
+        if (now - record.start >= RATE_WINDOW_MS) attempts.delete(address);
+      }
+    }
     const previous = attempts.get(key);
     if (!previous || now - previous.start >= RATE_WINDOW_MS) {
       attempts.set(key, { start: now, count: 1 });
@@ -162,7 +167,7 @@ function createAuthService(options = {}) {
     if (!persist()) throw authError(503, 'storage_unavailable', 'Nie można bezpiecznie zapisać danych konta.');
   }
 
-  function createSession(account) {
+  function createSession(account, saveImmediately = true) {
     const token = crypto.randomBytes(32).toString('base64url');
     const now = Date.now();
     for (const [hash, session] of sessions) {
@@ -173,7 +178,7 @@ function createAuthService(options = {}) {
       createdAt: now,
       expiresAt: now + SESSION_TTL_MS
     });
-    persistOrThrow();
+    if (saveImmediately) persistOrThrow();
     return { token, user: publicAccount(account), expiresAt: now + SESSION_TTL_MS };
   }
 
@@ -204,10 +209,13 @@ function createAuthService(options = {}) {
     };
     accounts.set(account.id, account);
     emailIndex.set(email, account.id);
+    let session;
     try {
+      session = createSession(account, false);
       persistOrThrow();
-      return createSession(account);
+      return session;
     } catch (error) {
+      if (session) sessions.delete(digest(session.token));
       accounts.delete(account.id);
       emailIndex.delete(email);
       throw error;
