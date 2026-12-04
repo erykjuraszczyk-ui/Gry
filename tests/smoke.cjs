@@ -17,7 +17,7 @@ const tab = { dataset: { screen: 'home' }, classList: { toggle() {} } };
 const feedback = { textContent: '', style: {}, after(node) { this.next = node; } };
 const buttons = Array.from({ length: 4 }, () => ({ disabled: false, classList: { add() {} } }));
 const context = {
-  console, Math, Date, JSON, window: null,
+  console, Math, Date, JSON, window: null, setTimeout: () => 0, clearTimeout: () => {},
   localStorage: { getItem: key => store[key] ?? null, setItem: (key, value) => { store[key] = value; } },
   document: {
     getElementById: id => id === 'app' ? root : id === 'tabs' ? tabs : id === 'feedback' ? feedback : ({ value: '' }),
