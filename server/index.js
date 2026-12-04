@@ -277,7 +277,8 @@ function createGameServer(options = {}) {
       tokenHash: digest(token),
       ready: Boolean(isHost),
       score: 0,
-      ws: null
+      ws: null,
+      world: null
     };
     room.players.set(player.id, player);
     return { player, token };
@@ -296,6 +297,7 @@ function createGameServer(options = {}) {
       token: token || null
     });
     sendRoomState(room);
+    if (player.world) send(ws, { type: 'world.snapshot', players: worldSnapshot(room).filter(item => item.id !== player.id) });
     if (room.status === 'playing' && room.currentRound) sendQuestion(room, player);
     if (room.status === 'finished') {
       send(ws, { type: 'match.finished', leaderboard: leaderboard(room) });
@@ -398,11 +400,70 @@ function createGameServer(options = {}) {
     if (current.answers.size === room.players.size) finishRound(room);
   }
 
+  function worldSnapshot(room) {
+    return [...room.players.values()]
+      .filter(player => player.world && player.ws && player.ws.readyState === WebSocket.OPEN)
+      .map(player => ({ id: player.id, name: player.name, x: player.world.x, z: player.world.z, yaw: player.world.yaw }));
+  }
+
+  function broadcastWorld(room, payload, exceptId = null) {
+    for (const player of room.players.values()) {
+      if (player.id !== exceptId && player.ws && player.ws.readyState === WebSocket.OPEN) send(player.ws, payload);
+    }
+  }
+
+  function validWorldPosition(message) {
+    return Number.isFinite(message.x) && Number.isFinite(message.z) && Number.isFinite(message.yaw) &&
+      Math.abs(message.x) <= 20 && Math.abs(message.z) <= 20 && Math.abs(message.yaw) <= Math.PI * 4;
+  }
+
+  function handleWorldEnter(ws, message) {
+    const found = playerFor(ws);
+    if (!found) return fail(ws, 'not_in_room', 'Najpierw dołącz do pokoju.');
+    const { room, player } = found;
+    if (room.status === 'finished') return fail(ws, 'room_finished', 'Ta sesja jest już zakończona.');
+    if (!validWorldPosition(message)) return fail(ws, 'invalid_world_position', 'Pozycja gracza jest nieprawidłowa.');
+    player.world = { x: message.x, z: message.z, yaw: message.yaw, updatedAt: Date.now() };
+    room.lastActivity = Date.now();
+    send(ws, { type: 'world.snapshot', players: worldSnapshot(room).filter(item => item.id !== player.id) });
+    broadcastWorld(room, { type: 'world.player.join', player: { id: player.id, name: player.name, x: player.world.x, z: player.world.z, yaw: player.world.yaw } }, player.id);
+  }
+
+  function handleWorldMove(ws, message) {
+    const found = playerFor(ws);
+    if (!found) return fail(ws, 'not_in_room', 'Najpierw dołącz do pokoju.');
+    const { room, player } = found;
+    if (!player.world) return fail(ws, 'world_not_entered', 'Najpierw wejdź do świata 3D.');
+    if (!validWorldPosition(message)) return fail(ws, 'invalid_world_position', 'Pozycja gracza jest nieprawidłowa.');
+    const now = Date.now();
+    const elapsed = Math.max(0.08, (now - player.world.updatedAt) / 1000);
+    const distance = Math.hypot(message.x - player.world.x, message.z - player.world.z);
+    if (now - player.world.updatedAt < 65) return;
+    if (distance > Math.max(1.35, elapsed * 9 + 0.4)) return fail(ws, 'world_speed_limit', 'Ruch przekracza dozwoloną prędkość.');
+    player.world = { x: message.x, z: message.z, yaw: message.yaw, updatedAt: now };
+    room.lastActivity = now;
+    broadcastWorld(room, { type: 'world.player.move', player: { id: player.id, name: player.name, x: player.world.x, z: player.world.z, yaw: player.world.yaw } }, player.id);
+  }
+
+  function handleWorldLeave(ws) {
+    const found = playerFor(ws);
+    if (!found) return;
+    const { room, player } = found;
+    if (!player.world) return;
+    player.world = null;
+    room.lastActivity = Date.now();
+    broadcastWorld(room, { type: 'world.player.left', playerId: player.id }, player.id);
+  }
+
   function handleLeave(ws) {
     const found = playerFor(ws);
     if (!found) return;
     const { room, player } = found;
     room.lastActivity = Date.now();
+    if (player.world) {
+      player.world = null;
+      broadcastWorld(room, { type: 'world.player.left', playerId: player.id }, player.id);
+    }
     player.ws = null;
     ws.auth = null;
     if (room.status === 'lobby') {
@@ -452,6 +513,9 @@ function createGameServer(options = {}) {
         case 'player.ready': return handleReady(ws, message);
         case 'match.start': return handleStart(ws);
         case 'answer.submit': return handleAnswer(ws, message);
+        case 'world.enter': return handleWorldEnter(ws, message);
+        case 'world.move': return handleWorldMove(ws, message);
+        case 'world.leave': return handleWorldLeave(ws);
         case 'room.leave': return handleLeave(ws);
         case 'ping': return send(ws, { type: 'pong', at: Date.now() });
         default: return fail(ws, 'unknown_message', 'Nieznany typ wiadomości.');
@@ -463,6 +527,10 @@ function createGameServer(options = {}) {
       if (!found) return;
       const { room, player } = found;
       room.lastActivity = Date.now();
+      if (player.world) {
+        player.world = null;
+        broadcastWorld(room, { type: 'world.player.left', playerId: player.id }, player.id);
+      }
       if (player.world) {
         player.world = null;
         broadcastWorld(room, { type: 'world.player.left', playerId: player.id }, player.id);
