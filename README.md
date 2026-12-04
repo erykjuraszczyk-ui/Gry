@@ -54,7 +54,7 @@ Powiązanie obejmuje tożsamość gracza online i jego nazwę. **Nie przenosi je
 - Żądania JSON mają limit 4 KB.
 - Magazyn kont jest zapisywany atomowo i otrzymuje uprawnienia pliku ograniczone do właściciela.
 - W produkcji używaj HTTPS/WSS, ustaw dokładne domeny w `ALLOWED_ORIGINS` i przechowuj katalog `.data` na trwałym wolumenie, poza publicznym katalogiem serwowania plików.
-- Klient PWA zapisuje token sesji w `localStorage`; oznacza to, że skrypt działający w kontekście strony mógłby go odczytać. Wdrożenie powinno mieć restrykcyjną politykę CSP i ochronę przed XSS.
+- Klient PWA zapisuje token sesji i podstawowe dane wyświetlane konta w `localStorage`; skrypt działający w kontekście strony mógłby odczytać token. Wdrożenie powinno mieć restrykcyjną politykę CSP i ochronę przed XSS.
 - Nie ma jeszcze potwierdzania adresu e-mail, resetu hasła, MFA ani panelu usuwania konta.
 - Magazyn JSON jest przeznaczony dla pojedynczej instancji serwera. Nie jest bazą wielowęzłową ani rozwiązaniem globalnego matchmakingu.
 
