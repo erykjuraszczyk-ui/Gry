@@ -529,6 +529,9 @@ function createGameServer(options = {}) {
     if (!room) return fail(ws, 'room_not_found', 'Nie znaleziono pokoju o tym kodzie.');
     const account = message.accountToken ? authService.authenticate(message.accountToken) : null;
     if (message.accountToken && !account) return fail(ws, 'account_session_invalid', 'Zaloguj się ponownie, aby użyć konta.');
+    if (account && [...room.players.values()].some(item => item.accountId === account.id)) {
+      return fail(ws, 'account_already_in_room', 'To konto jest już używane w tym pokoju.');
+    }
     if (room.status !== 'lobby') return fail(ws, 'match_started', 'Ta rozgrywka już trwa.');
     if (room.players.size >= MAX_PLAYERS) return fail(ws, 'room_full', 'Pokój może pomieścić maksymalnie sześć osób.');
     const { player, token } = createPlayer(room, cleanName(message.name), false, account);
