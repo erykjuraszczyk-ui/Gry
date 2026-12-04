@@ -285,7 +285,23 @@ test('persistent world restores room identity, resume tokens and avatar position
   await app.close();
   restored = createGameServer({ host: '127.0.0.1', cleanupIntervalMs: 0, allowedOrigins: [], storePath });
   await restored.listen(0, '127.0.0.1');
-  const resumed = await Peer.connect('ws://127.0.0.1:' + restored.server.address().port + '/ws');
+  assert.equal(fs.existsSync(storePath), true, 'store file must exist after shutdown');
+  const saved = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+  assert.equal(saved.rooms.length, 1);
+  assert.equal(saved.rooms[0].players.length, 2);
+  assert.equal(saved.rooms[0].players.find(player => player.id === guestSession.playerId).tokenHash.length, 64);
+  assert.equal(restored.rooms.has(hostSession.roomCode), true, 'room must be restored in memory');
+
+  const restoredUrl = 'ws://127.0.0.1:' + restored.server.address().port + '/ws';
+  const resumedHost = await Peer.connect(restoredUrl);
+  peers.push(resumedHost);
+  resumedHost.send({ type: 'room.resume', roomCode: hostSession.roomCode, token: hostSession.token });
+  const resumedHostSession = await resumedHost.next('session');
+  assert.equal(resumedHostSession.playerId, hostSession.playerId);
+  await resumedHost.next('room.state');
+  await resumedHost.next('world.snapshot');
+
+  const resumed = await Peer.connect(restoredUrl);
   peers.push(resumed);
   resumed.send({ type: 'room.resume', roomCode: guestSession.roomCode, token: guestSession.token });
   const resumedSession = await resumed.next('session');
