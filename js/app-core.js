@@ -46,7 +46,7 @@ return head('Świat 3D','TRÓJWYMIAROWA EKSPEDYCJA')+
 '<div class="world3d-stage"><div id="world3dCanvas" class="world3d-canvas" aria-label="Interaktywna mapa świata 3D"></div><div class="world3d-corner">DRAG • ROTATE<br>PINCH • ZOOM</div></div>'+
 '<p class="world3d-status" id="world3dStatus" role="status" aria-live="polite">Ładowanie trójwymiarowej mapy…</p>'+
 '<div class="head"><h3>Wybierz krainę</h3><span class="muted">'+profile.completed.length+'/12 rozdziałów</span></div><div class="world3d-realm-grid">'+portals+'</div>'+
-'<details class="world2d-fallback" id="world2dFallback" open><summary>Mapa 2D — tryb zgodności i dostępności</summary><div class="world"><span class="route">'+routes+'</span>'+islands+'</div></details>'+
+'<details class="world2d-fallback" id="world2dFallback" open><summary>Mapa 2D — tryb zgodności i dostępności</summary><div class="world">'+routes+islands+'</div></details>'+
 '<div class="realm-detail note">Przeciągnij scenę, aby obracać kamerę. Przybliżaj gestem szczypania lub kółkiem myszy. Wybierz świecący portal albo przycisk krainy. Zablokowane krainy otwierają się po ukończeniu odpowiednich rozdziałów.</div></section>'
 }
 function openRealm(id){let r=REALMS.find(x=>x.id===id);if(!r||!unlocked(r))return;screen='realm';activeGame={realm:r};render()}
