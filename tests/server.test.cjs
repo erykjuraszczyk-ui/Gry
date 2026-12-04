@@ -226,6 +226,7 @@ test('3D world positions synchronize only inside a room and reject invalid movem
   assert.equal(moved.player.x, 1.4);
   assert.equal(moved.player.yaw, 0.2);
 
+  await new Promise(resolve => setTimeout(resolve, 90));
   guest.send({ type: 'world.move', x: 18, z: 18, yaw: 0 });
   const rejected = await guest.next('server.error', message => message.code === 'world_speed_limit');
   assert.equal(rejected.code, 'world_speed_limit');
