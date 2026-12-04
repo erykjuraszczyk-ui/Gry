@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.3.0 — Living World
+- Dodano sterowalnego bohatera 3D i kamerę trzecioosobową.
+- Dodano joystick dotykowy, WASD, strzałki, skok i akcję interakcji.
+- Dodano kontrolę obszaru ruchu na wyspach i mostach.
+- Dodano sześć kryształów pamięci, trwałe zapisy i nagrody XP/monet.
+- Dodano interakcję z portalami z bliskiej odległości.
+- Dodano testy ruchu, granic świata i modelu bohatera.
+- Zachowano mapę 2D, minigry i multiplayer z poprzednich wersji.
+
 ## 3.2.0 — 3D World
 - Dodano scenę Three.js 0.187.0 z sześcioma proceduralnymi wyspami.
 - Dodano centralną bibliotekę, świątynie regionów, wiszące mosty i świecące portale.
