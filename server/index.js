@@ -158,7 +158,7 @@ function createGameServer(options = {}) {
 
   async function readJsonBody(req) {
     const contentType = String(req.headers['content-type'] || '');
-    if (!/^application\\/json(?:\\s*;|$)/i.test(contentType)) {
+    if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
       const error = new Error('Wymagany jest Content-Type: application/json.');
       error.status = 415;
       error.code = 'unsupported_media_type';
