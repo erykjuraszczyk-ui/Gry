@@ -1,42 +1,59 @@
-# Etap 3.1 — Multiplayer Internetowy (plan)
+# Kroniki Półki 3.1 — World Online
 
-Ten dokument jest planem architektury. Wersja 3.0 nie zawiera jeszcze działającego multiplayera przez Internet.
+## Status
 
-## Zakres MVP
-- pokoje prywatne tworzone kodem zaproszenia;
-- 2–6 graczy;
-- synchronizacja stanu pokoju, kolejki i rund;
-- ponowne dołączenie po rozłączeniu;
-- serwerowa walidacja odpowiedzi, punktów i nagród;
-- prywatna tabela wyników pokoju.
+Wersja 3.1 dostarcza działający, minimalny serwer WebSocket do pokoi i wspólnych rund. To nie jest już wyłącznie plan. Zakres MVP jest ograniczony do pokoi tymczasowych i rozgrywek 2–6 osobowych.
 
-## Zalecany podział
-- **Klient PWA:** lobby, zaproszenia, gotowość, stan rundy i odzyskanie sesji.
-- **API HTTPS:** utworzenie pokoju, dołączenie, profil, historia i token sesji.
-- **WebSocket Gateway:** `room.join`, `player.ready`, `round.start`, `answer.submit`, `score.update`, `room.resume`.
-- **Game Session Service:** autorytatywny stan turnieju i walidacja limitów czasu.
-- **Persistence:** PostgreSQL dla kont, pokoi i wyników; Redis lub rozproszona pamięć krótkotrwała dla aktywnych sesji.
+## Komponenty
 
-## Minimalny model danych
-- `users(id, display_name, avatar_id, created_at)`
-- `rooms(id, invite_code_hash, host_user_id, status, game_mode, created_at, expires_at)`
-- `room_players(room_id, user_id, seat, ready, connected_at)`
-- `matches(id, room_id, state, current_round, started_at, finished_at)`
-- `match_events(id, match_id, sequence, player_id, event_type, payload, created_at)`
-- `match_results(match_id, player_id, score, placement)`
+- `server/index.js`: HTTP health endpoint, WebSocket upgrade, walidacja wiadomości, autorytatywny stan pokoju, timery rund i punktacja.
+- `js/online-client.js`: ekran Online w PWA, tworzenie pokoju, dołączanie, gotowość, odpowiedzi i wznowienie sesji.
+- `tests/server.test.cjs`: test przepływu dwóch graczy i test uprawnień.
+- `Dockerfile`: obraz serwera.
+- `.env.example`: przykładowa konfiguracja uruchomieniowa.
 
-## Bezpieczeństwo
-- Zaproszenia generować kryptograficznie i przechowywać w bazie jako skrót.
-- Ograniczać próby dołączania i częstotliwość odpowiedzi.
-- Walidować każde zdarzenie po stronie serwera.
-- Stosować identyfikatory sekwencyjne i idempotencję.
-- Odrzucać wyniki przesłane wyłącznie jako zaufane liczby z klienta.
-- Wygaszać nieaktywne pokoje i bezpiecznie obsługiwać ponowne połączenie.
+## Protokół
 
-## Kryteria akceptacji
-1. Dwóch klientów dołącza do tego samego pokoju.
-2. Każdy klient widzi tę samą kolejność i numer rundy.
-3. Ponowne przesłanie tej samej odpowiedzi nie przyznaje punktów dwukrotnie.
-4. Reconnect nie resetuje wyniku.
-5. Nieautoryzowany klient nie dołącza bez prawidłowego zaproszenia.
-6. Serwer odrzuca błędne lub spóźnione odpowiedzi.
+Klient → serwer:
+- `room.create` — utwórz pokój;
+- `room.join` — dołącz kodem;
+- `room.resume` — wznowienie tokenem;
+- `player.ready` — ustaw gotowość;
+- `match.start` — rozpoczęcie przez gospodarza;
+- `answer.submit` — odpowiedź dla aktywnej rundy;
+- `room.leave` — opuszczenie pokoju;
+- `ping` — kontrola połączenia.
+
+Serwer → klient:
+- `session`, `room.state`, `round.question`, `answer.receipt`, `answer.progress`, `round.result`, `match.finished`, `server.error`, `pong`.
+
+## Reguły autorytatywne
+
+- Kod pokoju jest losowy i ma sześć znaków.
+- Maksymalnie sześciu graczy może być w pokoju.
+- Gospodarz tworzy pokój i jako jedyny uruchamia mecz.
+- Start wymaga co najmniej dwóch połączonych i gotowych graczy.
+- Każdy gracz może odpowiedzieć raz na rundę.
+- Serwer sam weryfikuje odpowiedź i nalicza 10 punktów za poprawną odpowiedź.
+- Odpowiedź po upływie czasu, duplikat i nieaktualny identyfikator rundy są odrzucane.
+- Token wznawiania jest generowany kryptograficznie, przechowywany po stronie serwera jako SHA-256 i nie pojawia się w broadcastach stanu pokoju.
+- Serwer ogranicza maksymalny rozmiar wiadomości, liczbę wiadomości na połączenie, liczbę prób połączenia z IP i sprawdza Origin.
+
+## Uruchomienie
+
+```bash
+npm install
+npm test
+npm start
+```
+
+Health check: `GET /health`. WebSocket: `/ws`.
+
+Na produkcji ustaw `ALLOWED_ORIGINS` na dokładne originy PWA i zakończ TLS na reverse proxy. Serwer musi być dostępny przez `wss://`.
+
+## Ograniczenia
+
+- Pokoje są ulotne i przechowywane w RAM. Restart procesu usuwa pokoje.
+- Nie ma kont, globalnego matchmakingu, historii turniejów w chmurze ani trwałej bazy.
+- Token sesji jest przechowywany w localStorage przeglądarki; użytkownik może usunąć go przez opuszczenie pokoju.
+- Skalowanie do wielu instancji wymaga wspólnego magazynu stanu i koordynacji (np. Redis) albo trwałej bazy.
