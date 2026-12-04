@@ -316,3 +316,131 @@ test('persistent world restores room identity, resume tokens and avatar position
   const health = await fetch('http://127.0.0.1:' + restored.server.address().port + '/health').then(response => response.json());
   assert.equal(health.persistence, 'enabled');
 });
+
+
+test('account identity registers, authenticates, survives restart and links multiplayer players', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kroniki-account-'));
+  const authStorePath = path.join(directory, 'accounts.json');
+  let app = createGameServer({
+    host: '127.0.0.1',
+    cleanupIntervalMs: 0,
+    allowedOrigins: [],
+    storePath: null,
+    authStorePath
+  });
+  const peers = [];
+  let restarted;
+  t.after(async () => {
+    await Promise.all(peers.map(peer => peer.close().catch(() => {})));
+    if (app) await app.close().catch(() => {});
+    if (restarted) await restarted.close().catch(() => {});
+    try { fs.rmSync(directory, { recursive: true, force: true }); } catch {}
+  });
+
+  await app.listen(0, '127.0.0.1');
+  const baseUrl = 'http://127.0.0.1:' + app.server.address().port;
+  const registerResponse = await fetch(baseUrl + '/api/auth/register', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      email: '  Explorer@Example.com ',
+      password: 'a-strong-test-password',
+      displayName: 'Odkrywca Konto'
+    })
+  });
+  assert.equal(registerResponse.status, 201);
+  const registered = await registerResponse.json();
+  assert.equal(registered.user.email, 'explorer@example.com');
+  assert.equal(registered.user.name, 'Odkrywca Konto');
+  assert.equal(typeof registered.token, 'string');
+  assert.ok(registered.token.length >= 40);
+
+  const saved = fs.readFileSync(authStorePath, 'utf8');
+  const snapshot = JSON.parse(saved);
+  assert.equal(snapshot.accounts.length, 1);
+  assert.equal(snapshot.sessions.length, 1);
+  assert.equal(snapshot.accounts[0].passwordHash.length, 128);
+  assert.equal(snapshot.accounts[0].passwordSalt.length, 32);
+  assert.equal(snapshot.sessions[0].tokenHash.length, 64);
+  assert.equal(saved.includes(registered.token), false);
+  assert.equal(saved.includes('a-strong-test-password'), false);
+
+  const me = await fetch(baseUrl + '/api/auth/me', {
+    headers: { authorization: 'Bearer ' + registered.token }
+  });
+  assert.equal(me.status, 200);
+  assert.equal((await me.json()).user.id, registered.user.id);
+
+  const duplicate = await fetch(baseUrl + '/api/auth/register', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      email: 'explorer@example.com',
+      password: 'a-strong-test-password',
+      displayName: 'Drugi Profil'
+    })
+  });
+  assert.equal(duplicate.status, 409);
+
+  const url = 'ws://127.0.0.1:' + app.server.address().port + '/ws';
+  const player = await Peer.connect(url);
+  peers.push(player);
+  player.send({
+    type: 'room.create',
+    name: 'Nazwa nieautorytatywna',
+    accountToken: registered.token
+  });
+  await player.next('session');
+  const roomState = await player.next('room.state');
+  assert.equal(roomState.players[0].name, 'Odkrywca Konto');
+  assert.equal(roomState.players[0].registered, true);
+
+  const invalidPeer = await Peer.connect(url);
+  peers.push(invalidPeer);
+  invalidPeer.send({ type: 'room.create', name: 'Oszust', accountToken: 'invalid-account-token' });
+  const invalidSession = await invalidPeer.next('server.error');
+  assert.equal(invalidSession.code, 'account_session_invalid');
+
+  await app.close();
+  app = null;
+  restarted = createGameServer({
+    host: '127.0.0.1',
+    cleanupIntervalMs: 0,
+    allowedOrigins: [],
+    storePath: null,
+    authStorePath
+  });
+  await restarted.listen(0, '127.0.0.1');
+  const restoredBase = 'http://127.0.0.1:' + restarted.server.address().port;
+  const restoredMe = await fetch(restoredBase + '/api/auth/me', {
+    headers: { authorization: 'Bearer ' + registered.token }
+  });
+  assert.equal(restoredMe.status, 200);
+  assert.equal((await restoredMe.json()).user.id, registered.user.id);
+
+  const badLogin = await fetch(restoredBase + '/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'explorer@example.com', password: 'wrong-password' })
+  });
+  assert.equal(badLogin.status, 401);
+
+  const login = await fetch(restoredBase + '/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'EXPLORER@example.com', password: 'a-strong-test-password' })
+  });
+  assert.equal(login.status, 200);
+  const loggedIn = await login.json();
+  assert.equal(loggedIn.user.id, registered.user.id);
+
+  const logout = await fetch(restoredBase + '/api/auth/logout', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + loggedIn.token }
+  });
+  assert.equal(logout.status, 200);
+  const afterLogout = await fetch(restoredBase + '/api/auth/me', {
+    headers: { authorization: 'Bearer ' + loggedIn.token }
+  });
+  assert.equal(afterLogout.status, 401);
+});
