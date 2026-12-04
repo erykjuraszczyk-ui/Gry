@@ -1,0 +1,189 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const WebSocket = require('ws');
+const { createGameServer, QUESTIONS } = require('../server');
+
+class Peer {
+  constructor(url) {
+    this.ws = new WebSocket(url);
+    this.messages = [];
+    this.waiters = [];
+    this.opened = new Promise((resolve, reject) => {
+      this.ws.once('open', resolve);
+      this.ws.once('error', reject);
+    });
+    this.ws.on('message', raw => {
+      const message = JSON.parse(raw.toString('utf8'));
+      const index = this.waiters.findIndex(waiter =>
+        waiter.type === message.type && waiter.predicate(message)
+      );
+      if (index >= 0) {
+        const waiter = this.waiters.splice(index, 1)[0];
+        clearTimeout(waiter.timer);
+        waiter.resolve(message);
+      } else {
+        this.messages.push(message);
+      }
+    });
+  }
+
+  static async connect(url) {
+    const peer = new Peer(url);
+    await peer.opened;
+    return peer;
+  }
+
+  send(message) {
+    this.ws.send(JSON.stringify(message));
+  }
+
+  next(type, predicate = () => true, timeoutMs = 4000) {
+    const index = this.messages.findIndex(message =>
+      message.type === type && predicate(message)
+    );
+    if (index >= 0) return Promise.resolve(this.messages.splice(index, 1)[0]);
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        type,
+        predicate,
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          const index = this.waiters.indexOf(waiter);
+          if (index >= 0) this.waiters.splice(index, 1);
+          reject(new Error('Timeout waiting for ' + type));
+        }, timeoutMs)
+      };
+      this.waiters.push(waiter);
+    });
+  }
+
+  close() {
+    return new Promise(resolve => {
+      if (this.ws.readyState === WebSocket.CLOSED) return resolve();
+      this.ws.once('close', resolve);
+      this.ws.close();
+    });
+  }
+}
+
+test('online room supports join, reconnect, ready state and authoritative scoring', async t => {
+  const app = createGameServer({
+    host: '127.0.0.1',
+    roundDurationMs: 1800,
+    intermissionMs: 5,
+    cleanupIntervalMs: 0,
+    allowedOrigins: []
+  });
+  await app.listen(0, '127.0.0.1');
+  const port = app.server.address().port;
+  const url = 'ws://127.0.0.1:' + port + '/ws';
+  const peers = [];
+  t.after(async () => {
+    await Promise.all(peers.map(peer => peer.close().catch(() => {})));
+    await app.close();
+  });
+
+  const host = await Peer.connect(url);
+  peers.push(host);
+  host.send({ type: 'room.create', name: 'Ala' });
+  const hostSession = await host.next('session');
+  await host.next('room.state', state => state.players.length === 1);
+
+  const guest = await Peer.connect(url);
+  peers.push(guest);
+  guest.send({ type: 'room.join', roomCode: hostSession.roomCode, name: 'Bartek' });
+  const guestSession = await guest.next('session');
+  await guest.next('room.state', state => state.players.length === 2);
+
+  await guest.close();
+  await host.next('room.state', state =>
+    state.players.length === 2 && state.players.some(player => player.id === guestSession.playerId && !player.connected)
+  );
+
+  const resumed = await Peer.connect(url);
+  peers.push(resumed);
+  resumed.send({
+    type: 'room.resume',
+    roomCode: guestSession.roomCode,
+    token: guestSession.token
+  });
+  await resumed.next('session');
+  await resumed.next('room.state', state =>
+    state.players.some(player => player.id === guestSession.playerId && player.connected)
+  );
+
+  resumed.send({ type: 'player.ready', ready: true });
+  await host.next('room.state', state =>
+    state.players.length === 2 && state.players.every(player => player.ready && player.connected)
+  );
+
+  host.send({ type: 'match.start' });
+  let hostQuestion = await host.next('round.question');
+  let guestQuestion = await resumed.next('round.question');
+
+  for (let round = 0; round < QUESTIONS.length; round += 1) {
+    assert.equal(hostQuestion.index, round);
+    assert.equal(guestQuestion.roundId, hostQuestion.roundId);
+    host.send({
+      type: 'answer.submit',
+      roundId: hostQuestion.roundId,
+      choiceIndex: QUESTIONS[round].correctChoice
+    });
+    resumed.send({
+      type: 'answer.submit',
+      roundId: guestQuestion.roundId,
+      choiceIndex: QUESTIONS[round].correctChoice
+    });
+    const hostResult = await host.next('round.result');
+    const guestResult = await resumed.next('round.result');
+    assert.equal(hostResult.correctChoice, QUESTIONS[round].correctChoice);
+    assert.equal(guestResult.leaderboard.length, 2);
+
+    if (round < QUESTIONS.length - 1) {
+      hostQuestion = await host.next('round.question');
+      guestQuestion = await resumed.next('round.question');
+    }
+  }
+
+  const hostFinal = await host.next('match.finished');
+  const guestFinal = await resumed.next('match.finished');
+  assert.equal(hostFinal.leaderboard[0].score, 50);
+  assert.equal(hostFinal.leaderboard[1].score, 50);
+  assert.deepEqual(
+    hostFinal.leaderboard.map(player => player.score),
+    guestFinal.leaderboard.map(player => player.score)
+  );
+});
+
+test('server rejects unknown rooms and refuses non-host match starts', async t => {
+  const app = createGameServer({ host: '127.0.0.1', cleanupIntervalMs: 0, allowedOrigins: [] });
+  await app.listen(0, '127.0.0.1');
+  const url = 'ws://127.0.0.1:' + app.server.address().port + '/ws';
+  const peers = [];
+  t.after(async () => {
+    await Promise.all(peers.map(peer => peer.close().catch(() => {})));
+    await app.close();
+  });
+
+  const guest = await Peer.connect(url);
+  peers.push(guest);
+  guest.send({ type: 'room.join', roomCode: 'ABC234', name: 'Gość' });
+  const notFound = await guest.next('server.error');
+  assert.equal(notFound.code, 'room_not_found');
+
+  const host = await Peer.connect(url);
+  peers.push(host);
+  host.send({ type: 'room.create', name: 'Gospodarz' });
+  const session = await host.next('session');
+  await host.next('room.state');
+
+  guest.send({ type: 'room.join', roomCode: session.roomCode, name: 'Gość' });
+  await guest.next('session');
+  await guest.next('room.state');
+  guest.send({ type: 'match.start' });
+  const denied = await guest.next('server.error');
+  assert.equal(denied.code, 'host_only');
+});

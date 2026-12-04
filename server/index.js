@@ -1,0 +1,534 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const http = require('node:http');
+const { WebSocket, WebSocketServer } = require('ws');
+
+const QUESTIONS = Object.freeze([
+  { id: 'shape-1', prompt: 'Który kształt ma cztery równe boki?', choices: ['Kwadrat', 'Trójkąt', 'Pięciokąt', 'Koło'], correctChoice: 0, explanation: 'Kwadrat ma cztery boki tej samej długości.' },
+  { id: 'space-1', prompt: 'Która planeta znajduje się najbliżej Słońca?', choices: ['Wenus', 'Merkury', 'Mars', 'Ziemia'], correctChoice: 1, explanation: 'Merkury jest pierwszą planetą od Słońca.' },
+  { id: 'math-1', prompt: 'Ile wynosi 7 × 6?', choices: ['36', '40', '42', '48'], correctChoice: 2, explanation: '7 pomnożone przez 6 daje 42.' },
+  { id: 'nature-1', prompt: 'Co roślina pobiera z powietrza podczas fotosyntezy?', choices: ['Tlen', 'Dwutlenek węgla', 'Hel', 'Azot w stanie wolnym'], correctChoice: 1, explanation: 'Do fotosyntezy rośliny wykorzystują między innymi dwutlenek węgla.' },
+  { id: 'time-1', prompt: 'Ile minut ma półtorej godziny?', choices: ['60', '75', '90', '120'], correctChoice: 2, explanation: 'Półtorej godziny to 90 minut.' }
+]);
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const MAX_PLAYERS = 6;
+const MAX_ROOMS = 200;
+const MAX_MESSAGE_BYTES = 8192;
+
+function digest(value) {
+  return crypto.createHash('sha256').update(value).digest();
+}
+
+function safeEqual(a, b) {
+  const left = Buffer.isBuffer(a) ? a : Buffer.from(a);
+  const right = Buffer.isBuffer(b) ? b : Buffer.from(b);
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+function cleanName(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 24);
+}
+
+function makeCode(rooms) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const bytes = crypto.randomBytes(6);
+    let code = '';
+    for (const byte of bytes) code += CODE_ALPHABET[byte % CODE_ALPHABET.length];
+    if (!rooms.has(code)) return code;
+  }
+  throw new Error('Nie można wygenerować wolnego kodu pokoju.');
+}
+
+function json(res, status, body) {
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff'
+  });
+  res.end(JSON.stringify(body));
+}
+
+function createGameServer(options = {}) {
+  const rooms = new Map();
+  const allowedOrigins = new Set(
+    (options.allowedOrigins ?? (process.env.ALLOWED_ORIGINS || '').split(','))
+      .map(value => String(value).trim())
+      .filter(Boolean)
+  );
+  const roomTtlMs = options.roomTtlMs ?? 2 * 60 * 60 * 1000;
+  const roundDurationMs = options.roundDurationMs ?? 30_000;
+  const intermissionMs = options.intermissionMs ?? 4_000;
+  const maxConnectionsPerMinute = options.maxConnectionsPerMinute ?? 30;
+  const connectionAttempts = new Map();
+
+  const server = http.createServer((req, res) => {
+    const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+    if (req.method === 'GET' && pathname === '/health') {
+      return json(res, 200, {
+        ok: true,
+        service: 'kroniki-polki-online',
+        rooms: rooms.size,
+        activeRooms: [...rooms.values()].filter(room => room.status === 'playing').length
+      });
+    }
+    if (req.method === 'GET' && pathname === '/') {
+      return json(res, 200, { service: 'kroniki-polki-online', health: '/health', websocket: '/ws' });
+    }
+    return json(res, 404, { error: 'not_found' });
+  });
+
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_MESSAGE_BYTES,
+    perMessageDeflate: false
+  });
+
+  function originAllowed(origin) {
+    if (!origin) return true;
+    if (allowedOrigins.size > 0) return allowedOrigins.has(origin);
+    return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin);
+  }
+
+  server.on('upgrade', (req, socket, head) => {
+    const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+    if (pathname !== '/ws') {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    if (!originAllowed(req.headers.origin)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    const ip = req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const previous = connectionAttempts.get(ip);
+    if (previous && now - previous.start < 60_000 && previous.count >= maxConnectionsPerMinute) {
+      socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    if (!previous || now - previous.start >= 60_000) {
+      connectionAttempts.set(ip, { start: now, count: 1 });
+    } else {
+      previous.count += 1;
+    }
+    wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+  });
+
+  function send(ws, payload) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  }
+
+  function fail(ws, code, message) {
+    send(ws, { type: 'server.error', code, message });
+  }
+
+  function playerFor(ws) {
+    const auth = ws.auth;
+    if (!auth) return null;
+    const room = rooms.get(auth.roomCode);
+    const player = room && room.players.get(auth.playerId);
+    if (!player || player.ws !== ws) return null;
+    return { room, player };
+  }
+
+  function leaderboard(room) {
+    return [...room.players.values()]
+      .map(player => ({ id: player.id, name: player.name, score: player.score }))
+      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'pl'));
+  }
+
+  function sendRoomState(room) {
+    const players = [...room.players.values()].map(player => ({
+      id: player.id,
+      name: player.name,
+      ready: player.ready,
+      connected: Boolean(player.ws && player.ws.readyState === WebSocket.OPEN),
+      score: player.score
+    }));
+    const canStart = room.status === 'lobby' &&
+      players.length >= 2 &&
+      players.length <= MAX_PLAYERS &&
+      players.every(player => player.ready && player.connected);
+    for (const player of room.players.values()) {
+      send(player.ws, {
+        type: 'room.state',
+        roomCode: room.code,
+        status: room.status,
+        hostId: room.hostId,
+        selfId: player.id,
+        isHost: player.id === room.hostId,
+        canStart: player.id === room.hostId && canStart,
+        roundIndex: room.roundIndex,
+        totalRounds: QUESTIONS.length,
+        players
+      });
+    }
+  }
+
+  function sendQuestion(room, player) {
+    if (!room.currentRound) return;
+    const question = room.currentRound.question;
+    send(player.ws, {
+      type: 'round.question',
+      roundId: room.currentRound.id,
+      index: room.roundIndex,
+      total: QUESTIONS.length,
+      prompt: question.prompt,
+      choices: question.choices,
+      endsAt: room.currentRound.endsAt,
+      alreadyAnswered: room.currentRound.answers.has(player.id)
+    });
+  }
+
+  function sendProgress(room) {
+    const total = room.players.size;
+    const answered = room.currentRound ? room.currentRound.answers.size : 0;
+    for (const player of room.players.values()) {
+      send(player.ws, { type: 'answer.progress', answered, total });
+    }
+  }
+
+  function clearRoomTimer(room) {
+    if (room.timer) {
+      clearTimeout(room.timer);
+      room.timer = null;
+    }
+  }
+
+  function finishMatch(room) {
+    clearRoomTimer(room);
+    room.status = 'finished';
+    room.finishedAt = Date.now();
+    room.currentRound = null;
+    const board = leaderboard(room);
+    for (const player of room.players.values()) {
+      send(player.ws, { type: 'match.finished', leaderboard: board });
+    }
+    sendRoomState(room);
+  }
+
+  function startRound(room) {
+    if (room.status !== 'playing') return;
+    if (room.roundIndex >= QUESTIONS.length) {
+      finishMatch(room);
+      return;
+    }
+    const question = QUESTIONS[room.roundIndex];
+    room.lastActivity = Date.now();
+    room.currentRound = {
+      id: crypto.randomUUID(),
+      question,
+      answers: new Map(),
+      endsAt: Date.now() + roundDurationMs
+    };
+    for (const player of room.players.values()) sendQuestion(room, player);
+    room.timer = setTimeout(() => finishRound(room), roundDurationMs);
+    if (typeof room.timer.unref === 'function') room.timer.unref();
+  }
+
+  function finishRound(room) {
+    if (room.status !== 'playing' || !room.currentRound) return;
+    clearRoomTimer(room);
+    const current = room.currentRound;
+    const correctChoice = current.question.correctChoice;
+    for (const [playerId, answer] of current.answers) {
+      if (answer.choiceIndex === correctChoice) {
+        const player = room.players.get(playerId);
+        if (player) player.score += 10;
+      }
+    }
+    const board = leaderboard(room);
+    for (const player of room.players.values()) {
+      send(player.ws, {
+        type: 'round.result',
+        roundId: current.id,
+        index: room.roundIndex,
+        correctChoice,
+        correctAnswer: current.question.choices[correctChoice],
+        explanation: current.question.explanation,
+        answers: [...current.answers.entries()].map(([playerId, answer]) => ({
+          playerId,
+          choiceIndex: answer.choiceIndex
+        })),
+        leaderboard: board
+      });
+    }
+    room.currentRound = null;
+    room.timer = setTimeout(() => {
+      room.roundIndex += 1;
+      startRound(room);
+    }, intermissionMs);
+    if (typeof room.timer.unref === 'function') room.timer.unref();
+  }
+
+  function createPlayer(room, name, isHost) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    const player = {
+      id: crypto.randomUUID(),
+      name: name || 'Gracz',
+      tokenHash: digest(token),
+      ready: Boolean(isHost),
+      score: 0,
+      ws: null
+    };
+    room.players.set(player.id, player);
+    return { player, token };
+  }
+
+  function bindPlayer(ws, room, player, token) {
+    if (player.ws && player.ws !== ws && player.ws.readyState === WebSocket.OPEN) {
+      player.ws.close(4001, 'Session resumed elsewhere');
+    }
+    player.ws = ws;
+    ws.auth = { roomCode: room.code, playerId: player.id };
+    send(ws, {
+      type: 'session',
+      roomCode: room.code,
+      playerId: player.id,
+      token: token || null
+    });
+    sendRoomState(room);
+    if (room.status === 'playing' && room.currentRound) sendQuestion(room, player);
+    if (room.status === 'finished') {
+      send(ws, { type: 'match.finished', leaderboard: leaderboard(room) });
+    }
+  }
+
+  function handleCreate(ws, message) {
+    if (ws.auth) return fail(ws, 'already_in_room', 'To połączenie jest już przypisane do pokoju.');
+    if (rooms.size >= MAX_ROOMS) return fail(ws, 'rooms_full', 'Serwer ma obecnie zbyt wiele aktywnych pokoi.');
+    const code = makeCode(rooms);
+    const room = {
+      code,
+      hostId: null,
+      players: new Map(),
+      status: 'lobby',
+      roundIndex: 0,
+      currentRound: null,
+      timer: null,
+      createdAt: Date.now(),
+      lastActivity: Date.now(),
+      finishedAt: null
+    };
+    const { player, token } = createPlayer(room, cleanName(message.name), true);
+    room.hostId = player.id;
+    rooms.set(code, room);
+    bindPlayer(ws, room, player, token);
+  }
+
+  function handleJoin(ws, message) {
+    if (ws.auth) return fail(ws, 'already_in_room', 'To połączenie jest już przypisane do pokoju.');
+    const code = typeof message.roomCode === 'string' ? message.roomCode.trim().toUpperCase() : '';
+    if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) return fail(ws, 'invalid_code', 'Kod pokoju musi mieć sześć znaków.');
+    const room = rooms.get(code);
+    if (!room) return fail(ws, 'room_not_found', 'Nie znaleziono pokoju o tym kodzie.');
+    if (room.status !== 'lobby') return fail(ws, 'match_started', 'Ta rozgrywka już trwa.');
+    if (room.players.size >= MAX_PLAYERS) return fail(ws, 'room_full', 'Pokój może pomieścić maksymalnie sześć osób.');
+    const { player, token } = createPlayer(room, cleanName(message.name), false);
+    bindPlayer(ws, room, player, token);
+  }
+
+  function handleResume(ws, message) {
+    if (ws.auth) return fail(ws, 'already_in_room', 'To połączenie jest już przypisane do pokoju.');
+    const code = typeof message.roomCode === 'string' ? message.roomCode.trim().toUpperCase() : '';
+    const token = typeof message.token === 'string' ? message.token : '';
+    const room = rooms.get(code);
+    if (!room || token.length < 32) return fail(ws, 'resume_failed', 'Nie można wznowić tej sesji.');
+    const player = [...room.players.values()].find(item => safeEqual(item.tokenHash, digest(token)));
+    if (!player) return fail(ws, 'resume_failed', 'Nie można wznowić tej sesji.');
+    bindPlayer(ws, room, player, null);
+  }
+
+  function handleReady(ws, message) {
+    const found = playerFor(ws);
+    if (!found) return fail(ws, 'not_in_room', 'Najpierw dołącz do pokoju.');
+    const { room, player } = found;
+    room.lastActivity = Date.now();
+    if (room.status !== 'lobby') return fail(ws, 'match_started', 'Nie można zmienić gotowości podczas rozgrywki.');
+    if (typeof message.ready !== 'boolean') return fail(ws, 'invalid_ready', 'Pole ready musi być wartością logiczną.');
+    player.ready = message.ready;
+    sendRoomState(room);
+  }
+
+  function handleStart(ws) {
+    const found = playerFor(ws);
+    if (!found) return fail(ws, 'not_in_room', 'Najpierw dołącz do pokoju.');
+    const { room, player } = found;
+    room.lastActivity = Date.now();
+    if (player.id !== room.hostId) return fail(ws, 'host_only', 'Tylko gospodarz może rozpocząć grę.');
+    if (room.status !== 'lobby') return fail(ws, 'match_started', 'Rozgrywka została już uruchomiona.');
+    if (room.players.size < 2) return fail(ws, 'need_players', 'Do rozpoczęcia potrzebnych jest co najmniej dwóch graczy.');
+    const allReady = [...room.players.values()].every(item =>
+      item.ready && item.ws && item.ws.readyState === WebSocket.OPEN
+    );
+    if (!allReady) return fail(ws, 'players_not_ready', 'Wszyscy gracze muszą być połączeni i gotowi.');
+    room.status = 'playing';
+    room.roundIndex = 0;
+    for (const item of room.players.values()) item.score = 0;
+    sendRoomState(room);
+    startRound(room);
+  }
+
+  function handleAnswer(ws, message) {
+    const found = playerFor(ws);
+    if (!found) return fail(ws, 'not_in_room', 'Najpierw dołącz do pokoju.');
+    const { room, player } = found;
+    room.lastActivity = Date.now();
+    const current = room.currentRound;
+    if (room.status !== 'playing' || !current) return fail(ws, 'no_active_round', 'Nie ma aktywnej rundy.');
+    if (message.roundId !== current.id) return fail(ws, 'stale_round', 'To pytanie jest już nieaktualne.');
+    if (!Number.isInteger(message.choiceIndex) ||
+        message.choiceIndex < 0 ||
+        message.choiceIndex >= current.question.choices.length) {
+      return fail(ws, 'invalid_answer', 'Wybierz jedną z dostępnych odpowiedzi.');
+    }
+    if (current.answers.has(player.id)) return fail(ws, 'already_answered', 'Odpowiedź została już zapisana.');
+    if (Date.now() > current.endsAt) return fail(ws, 'answer_expired', 'Czas na odpowiedź minął.');
+    current.answers.set(player.id, { choiceIndex: message.choiceIndex, submittedAt: Date.now() });
+    send(ws, { type: 'answer.receipt', accepted: true });
+    sendProgress(room);
+    if (current.answers.size === room.players.size) finishRound(room);
+  }
+
+  function handleLeave(ws) {
+    const found = playerFor(ws);
+    if (!found) return;
+    const { room, player } = found;
+    room.lastActivity = Date.now();
+    player.ws = null;
+    ws.auth = null;
+    if (room.status === 'lobby') {
+      room.players.delete(player.id);
+      if (room.players.size === 0) {
+        rooms.delete(room.code);
+        return;
+      }
+      if (room.hostId === player.id) room.hostId = room.players.keys().next().value;
+    }
+    sendRoomState(room);
+  }
+
+  wss.on('connection', ws => {
+    ws.messageWindowStart = Date.now();
+    ws.messageCount = 0;
+    ws.on('message', (raw, isBinary) => {
+      if (isBinary || raw.length > MAX_MESSAGE_BYTES) {
+        ws.close(1009, 'Message too large');
+        return;
+      }
+      const now = Date.now();
+      if (now - ws.messageWindowStart > 10_000) {
+        ws.messageWindowStart = now;
+        ws.messageCount = 0;
+      }
+      ws.messageCount += 1;
+      if (ws.messageCount > 40) {
+        ws.close(1008, 'Rate limit exceeded');
+        return;
+      }
+      let message;
+      try {
+        message = JSON.parse(raw.toString('utf8'));
+      } catch {
+        fail(ws, 'invalid_json', 'Wiadomość musi być poprawnym JSON-em.');
+        return;
+      }
+      if (!message || typeof message !== 'object' || Array.isArray(message) || typeof message.type !== 'string') {
+        fail(ws, 'invalid_message', 'Wiadomość ma nieprawidłowy format.');
+        return;
+      }
+      switch (message.type) {
+        case 'room.create': return handleCreate(ws, message);
+        case 'room.join': return handleJoin(ws, message);
+        case 'room.resume': return handleResume(ws, message);
+        case 'player.ready': return handleReady(ws, message);
+        case 'match.start': return handleStart(ws);
+        case 'answer.submit': return handleAnswer(ws, message);
+        case 'room.leave': return handleLeave(ws);
+        case 'ping': return send(ws, { type: 'pong', at: Date.now() });
+        default: return fail(ws, 'unknown_message', 'Nieznany typ wiadomości.');
+      }
+    });
+
+    ws.on('close', () => {
+      const found = playerFor(ws);
+      if (!found) return;
+      const { room, player } = found;
+      room.lastActivity = Date.now();
+      player.ws = null;
+      sendRoomState(room);
+    });
+  });
+
+  const cleanupIntervalMs = options.cleanupIntervalMs ?? 60_000;
+  const cleanupTimer = cleanupIntervalMs > 0 ? setInterval(() => {
+    const now = Date.now();
+    for (const room of rooms.values()) {
+      const idleFor = now - (room.lastActivity || room.createdAt);
+      if (idleFor > roomTtlMs) {
+        clearRoomTimer(room);
+        for (const player of room.players.values()) {
+          if (player.ws && player.ws.readyState === WebSocket.OPEN) player.ws.close(4002, 'Room expired');
+        }
+        rooms.delete(room.code);
+      }
+    }
+    for (const [ip, record] of connectionAttempts) {
+      if (now - record.start > 60_000) connectionAttempts.delete(ip);
+    }
+  }, cleanupIntervalMs) : null;
+  if (cleanupTimer && typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
+
+  function listen(port = options.port ?? Number(process.env.PORT || 8787), host = options.host ?? process.env.HOST ?? '0.0.0.0') {
+    return new Promise((resolve, reject) => {
+      const onError = error => {
+        server.off('listening', onListening);
+        reject(error);
+      };
+      const onListening = () => {
+        server.off('error', onError);
+        resolve(server.address());
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(port, host);
+    });
+  }
+
+  function close() {
+    if (cleanupTimer) clearInterval(cleanupTimer);
+    for (const room of rooms.values()) clearRoomTimer(room);
+    for (const client of wss.clients) client.close(1001, 'Server shutting down');
+    return new Promise(resolve => {
+      wss.close(() => {
+        if (server.listening) server.close(() => resolve());
+        else resolve();
+      });
+    });
+  }
+
+  return { server, wss, rooms, listen, close };
+}
+
+if (require.main === module) {
+  const app = createGameServer();
+  app.listen().then(address => {
+    process.stdout.write('Kroniki Półki Online listening on ' + address.address + ':' + address.port + '\n');
+  }).catch(error => {
+    process.stderr.write('Server startup failed: ' + error.message + '\n');
+    process.exitCode = 1;
+  });
+  const shutdown = () => app.close().finally(() => process.exit(0));
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+}
+
+module.exports = { createGameServer, QUESTIONS, MAX_PLAYERS };

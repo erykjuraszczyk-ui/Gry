@@ -1,1 +1,16 @@
-{"name":"kroniki-polki","version":"3.0.0","private":true,"description":"Kroniki Półki 3.0 — Świat Gier","scripts":{"test":"node tests/smoke.cjs"}}
+{
+  "name": "kroniki-polki",
+  "version": "3.1.0",
+  "private": true,
+  "description": "Kroniki Półki 3.1 — World Online",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "node tests/smoke.cjs && node --test tests/server.test.cjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "ws": "8.23.1"
+  }
+}
