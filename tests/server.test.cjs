@@ -220,6 +220,7 @@ test('3D world positions synchronize only inside a room and reject invalid movem
   assert.equal(guestSnapshot.players[0].id, hostSession.playerId);
   await host.next('world.player.join', message => message.player.id === guestSession.playerId);
 
+  await new Promise(resolve => setTimeout(resolve, 90));
   guest.send({ type: 'world.move', x: 1.4, z: 0, yaw: 0.2 });
   const moved = await host.next('world.player.move', message => message.player.id === guestSession.playerId);
   assert.equal(moved.player.x, 1.4);
