@@ -628,7 +628,7 @@ function createGameServer(options = {}) {
       const { room, player } = found;
       room.lastActivity = Date.now();
       if (player.world) {
-        player.world = null;
+        // Remove the avatar from connected peers, but retain the last coordinates for resume.
         broadcastWorld(room, { type: 'world.player.left', playerId: player.id }, player.id);
       }
       player.ws = null;
