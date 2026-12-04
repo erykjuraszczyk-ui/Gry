@@ -222,6 +222,7 @@ function createGameServer(options = {}) {
       return;
     }
     const question = QUESTIONS[room.roundIndex];
+    room.lastActivity = Date.now();
     room.currentRound = {
       id: crypto.randomUUID(),
       question,
@@ -314,6 +315,7 @@ function createGameServer(options = {}) {
       currentRound: null,
       timer: null,
       createdAt: Date.now(),
+      lastActivity: Date.now(),
       finishedAt: null
     };
     const { player, token } = createPlayer(room, cleanName(message.name), true);
@@ -349,6 +351,7 @@ function createGameServer(options = {}) {
     const found = playerFor(ws);
     if (!found) return fail(ws, 'not_in_room', 'Najpierw dołącz do pokoju.');
     const { room, player } = found;
+    room.lastActivity = Date.now();
     if (room.status !== 'lobby') return fail(ws, 'match_started', 'Nie można zmienić gotowości podczas rozgrywki.');
     if (typeof message.ready !== 'boolean') return fail(ws, 'invalid_ready', 'Pole ready musi być wartością logiczną.');
     player.ready = message.ready;
@@ -359,6 +362,7 @@ function createGameServer(options = {}) {
     const found = playerFor(ws);
     if (!found) return fail(ws, 'not_in_room', 'Najpierw dołącz do pokoju.');
     const { room, player } = found;
+    room.lastActivity = Date.now();
     if (player.id !== room.hostId) return fail(ws, 'host_only', 'Tylko gospodarz może rozpocząć grę.');
     if (room.status !== 'lobby') return fail(ws, 'match_started', 'Rozgrywka została już uruchomiona.');
     if (room.players.size < 2) return fail(ws, 'need_players', 'Do rozpoczęcia potrzebnych jest co najmniej dwóch graczy.');
@@ -377,6 +381,7 @@ function createGameServer(options = {}) {
     const found = playerFor(ws);
     if (!found) return fail(ws, 'not_in_room', 'Najpierw dołącz do pokoju.');
     const { room, player } = found;
+    room.lastActivity = Date.now();
     const current = room.currentRound;
     if (room.status !== 'playing' || !current) return fail(ws, 'no_active_round', 'Nie ma aktywnej rundy.');
     if (message.roundId !== current.id) return fail(ws, 'stale_round', 'To pytanie jest już nieaktualne.');
@@ -397,6 +402,7 @@ function createGameServer(options = {}) {
     const found = playerFor(ws);
     if (!found) return;
     const { room, player } = found;
+    room.lastActivity = Date.now();
     player.ws = null;
     ws.auth = null;
     if (room.status === 'lobby') {
@@ -456,6 +462,7 @@ function createGameServer(options = {}) {
       const found = playerFor(ws);
       if (!found) return;
       const { room, player } = found;
+      room.lastActivity = Date.now();
       player.ws = null;
       sendRoomState(room);
     });
@@ -465,10 +472,12 @@ function createGameServer(options = {}) {
   const cleanupTimer = cleanupIntervalMs > 0 ? setInterval(() => {
     const now = Date.now();
     for (const room of rooms.values()) {
-      const inactiveFor = now - (room.finishedAt || room.createdAt);
-      const everyoneOffline = [...room.players.values()].every(player => !player.ws);
-      if (everyoneOffline && inactiveFor > roomTtlMs) {
+      const idleFor = now - (room.lastActivity || room.createdAt);
+      if (idleFor > roomTtlMs) {
         clearRoomTimer(room);
+        for (const player of room.players.values()) {
+          if (player.ws && player.ws.readyState === WebSocket.OPEN) player.ws.close(4002, 'Room expired');
+        }
         rooms.delete(room.code);
       }
     }
