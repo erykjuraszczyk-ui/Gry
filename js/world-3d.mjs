@@ -378,14 +378,16 @@ function bootWorld() {
   showRealmStatus('Przeciągnij scenę, aby obracać. Szczypanie lub kółko myszy przybliża. Wybierz świecący portal.');
 }
 
+let activeMount = null;
+
 function refreshWorldMount() {
   const mount = document.getElementById('world3dCanvas');
-  const previous = document.querySelector('[data-world3d-active="true"]');
-  if (previous && previous !== mount) {
-    if (previous._world3dDispose) previous._world3dDispose();
-    previous.removeAttribute('data-world3d-active');
+  if (activeMount && activeMount !== mount) {
+    if (activeMount._world3dDispose) activeMount._world3dDispose();
+    activeMount = null;
   }
-  if (mount && mount.dataset.mounted !== 'true') {
+  if (mount && mount !== activeMount) {
+    activeMount = mount;
     mount.setAttribute('data-world3d-active', 'true');
     bootWorld();
   }
