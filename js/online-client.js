@@ -161,7 +161,7 @@ function onlineAccountView() {
     '<label class="note" for="accountPassword">Hasło</label><input class="field" id="accountPassword" type="password" maxlength="128" autocomplete="current-password" placeholder="Minimum 10 znaków">' +
     '<div class="row"><button class="btn" onclick="onlineAccountSubmit(\'login\')">Zaloguj</button>' +
     (mismatch ? '' : '<button class="btn alt" onclick="onlineAccountSubmit(\'register\')">Utwórz konto</button>') +
-    '</div><p class="note">Możesz nadal grać jako gość. Konto jest przechowywane na serwerze, a w przeglądarce zapisuje się tylko token sesji.</p></section>';
+    '</div><p class="note">Możesz nadal grać jako gość. Konto jest przechowywane na serwerze; przeglądarka zapisuje token sesji i podstawowe dane wyświetlane konta.</p></section>';
 }
 
 function onlineSend(message) {
