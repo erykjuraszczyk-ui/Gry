@@ -1,16 +1,17 @@
 {
   "name": "kroniki-polki",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "private": true,
-  "description": "Kroniki Półki 3.1 — World Online",
+  "description": "Kroniki Półki 3.2 — 3D World",
   "scripts": {
     "start": "node --env-file-if-exists=.env server/index.js",
-    "test": "node tests/smoke.cjs && node --test tests/server.test.cjs"
+    "test": "node tests/smoke.cjs && node --check js/world-3d.mjs && node --test tests/world-3d.test.mjs tests/server.test.cjs"
   },
   "engines": {
     "node": ">=24"
   },
   "dependencies": {
-    "ws": "8.23.1"
+    "ws": "8.23.1",
+    "three": "0.187.0"
   }
 }

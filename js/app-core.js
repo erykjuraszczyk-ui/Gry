@@ -37,7 +37,18 @@ function top(){return '<header class="top"><div class="brand"><div class="mark">
 function head(title,sub){return '<div class="head"><div><div class="eyebrow">'+(sub||'WIELKA BIBLIOTEKA')+'</div><h2>'+title+'</h2></div><button class="btn alt" onclick="go(\'home\')">← Start</button></div>'}
 function gameCard(g){return '<button class="game" onclick="startGame(\''+g.id+'\')"><span class="emoji">'+g.icon+'</span><span><strong>'+g.name+'</strong><small>'+g.desc+'</small><small class="eyebrow" style="display:block;margin-top:8px">Inspiracja: '+g.source+'</small></span></button>'}
 function home(){return '<section class="hero"><div class="eyebrow">Witaj w Wielkiej Bibliotece</div><h2>Każda półka skrywa nową przygodę.</h2><p>Odbuduj Wielki Atlas Rozgrywek. Łącz krainy, rozwiązuj zadania, zdobywaj fragmenty i rozwijaj własną kolekcję.</p><div class="row"><button class="btn" onclick="nextMission()">▶ Kontynuuj kampanię</button><button class="btn alt" onclick="go(\'world\')">🌌 Eksploruj świat</button></div></section><div class="head"><h3>Twoja wyprawa</h3><span class="muted">'+profile.completed.length+'/12 rozdziałów</span></div><section class="panel"><b>Wielki Atlas Rozgrywek</b><div class="bar"><span style="width:'+(profile.completed.length/12*100)+'%"></span></div><p class="note">Poziom '+level()+' • '+profile.xp+' XP • '+(12-profile.completed.length)+' rozdziałów do odkrycia.</p></section><div class="head"><h3>Wybierz przygodę</h3><button class="btn alt" onclick="go(\'games\')">Wszystkie gry →</button></div><div class="grid">'+GAMES.slice(0,3).map(gameCard).join('')+'</div>'}
-function world(){let routes='<i class="route" style="left:25%;top:33%;width:30%;transform:rotate(22deg)"></i><i class="route" style="left:50%;top:54%;width:30%;transform:rotate(-25deg)"></i><i class="route" style="left:25%;top:70%;width:55%;transform:rotate(0deg)"></i><i class="route" style="left:50%;top:15%;width:38%;transform:rotate(90deg)"></i>';let islands=REALMS.map(r=>'<button class="realm '+(unlocked(r)?'':'locked')+'" style="left:'+r.x+'%;top:'+r.y+'%" '+(unlocked(r)?'':'disabled')+' onclick="openRealm(\''+r.id+'\')"><span class="emoji">'+r.icon+'</span><b>'+r.name+'</b><small>'+(unlocked(r)?'● OTWARTA':'🔒 '+r.unlock+' rozdz.')+'</small></button>').join('');return head('Mapa świata','IZOMETRYCZNA EKSPEDYCJA')+'<section class="panel"><div class="world">'+routes+islands+'</div><div class="realm-detail note">Odblokowuj regiony, kończąc kolejne rozdziały kampanii. Każda wyspa otwiera portale do minigier.</div></section>'}
+function world(){
+let routes='<i class="route" style="left:25%;top:33%;width:30%;transform:rotate(22deg)"></i><i class="route" style="left:50%;top:54%;width:30%;transform:rotate(-25deg)"></i><i class="route" style="left:25%;top:70%;width:55%;transform:rotate(0deg)"></i><i class="route" style="left:50%;top:15%;width:38%;transform:rotate(90deg)"></i>';
+let islands=REALMS.map(r=>'<button class="realm '+(unlocked(r)?'':'locked')+'" style="left:'+r.x+'%;top:'+r.y+'%" '+(unlocked(r)?'':'disabled')+' onclick="openRealm(\''+r.id+'\')"><span class="emoji">'+r.icon+'</span><b>'+r.name+'</b><small>'+(unlocked(r)?'● OTWARTA':'🔒 '+r.unlock+' rozdz.')+'</small></button>').join('');
+let portals=REALMS.map(r=>'<button class="world3d-realm-btn '+(unlocked(r)?'':'locked')+'" '+(unlocked(r)?'':'disabled')+' onclick="openRealm(\''+r.id+'\')"><span>'+r.icon+'</span><b>'+r.name+'</b><small>'+(unlocked(r)?'Otwarta kraina':'🔒 Odblokuj: '+r.unlock+' rozdz.')+'</small></button>').join('');
+return head('Świat 3D','TRÓJWYMIAROWA EKSPEDYCJA')+
+'<section class="panel world3d-panel"><div class="world3d-toolbar"><div><div class="eyebrow">WIELKI ATLAS ROZGRYWEK</div><b>Sześć krain. Jedna wyprawa.</b></div><button class="btn alt" onclick="window.KronikiWorld3D&&window.KronikiWorld3D.resetView()">↺ Reset kamery</button></div>'+
+'<div class="world3d-stage"><div id="world3dCanvas" class="world3d-canvas" aria-label="Interaktywna mapa świata 3D"></div><div class="world3d-corner">DRAG • ROTATE<br>PINCH • ZOOM</div></div>'+
+'<p class="world3d-status" id="world3dStatus" role="status" aria-live="polite">Ładowanie trójwymiarowej mapy…</p>'+
+'<div class="head"><h3>Wybierz krainę</h3><span class="muted">'+profile.completed.length+'/12 rozdziałów</span></div><div class="world3d-realm-grid">'+portals+'</div>'+
+'<details class="world2d-fallback" id="world2dFallback" open><summary>Mapa 2D — tryb zgodności i dostępności</summary><div class="world">'+routes+islands+'</div></details>'+
+'<div class="realm-detail note">Przeciągnij scenę, aby obracać kamerę. Przybliżaj gestem szczypania lub kółkiem myszy. Wybierz świecący portal albo przycisk krainy. Zablokowane krainy otwierają się po ukończeniu odpowiednich rozdziałów.</div></section>'
+}
 function openRealm(id){let r=REALMS.find(x=>x.id===id);if(!r||!unlocked(r))return;screen='realm';activeGame={realm:r};render()}
 function realm(){let r=activeGame.realm;return head(r.name,r.icon+' KRAINA')+'<section class="panel"><div class="emoji">'+r.icon+'</div><p>'+r.lore+'</p><div class="head"><h3>Portale</h3></div><div class="grid">'+r.games.map(id=>gameCard(byId(id))).join('')+'</div></section>'}
 function games(){return head('Galeria minigier','12 AUTORSKICH WYZWAN')+'<div class="grid">'+GAMES.map(gameCard).join('')+'</div>'}
@@ -49,3 +60,45 @@ function play(){let g=byId(activeGame.id);return head(g.name,g.icon+' MINIGRA')+
 function answer(i){if(activeGame.answered)return;activeGame.answered=true;let g=byId(activeGame.id),ok=i===g.correct,s=ok?100:25;let f=document.getElementById('feedback');f.textContent=(ok?'✓ Dobrze! ':'✗ Jeszcze nie. ')+g.why;f.style.color=ok?'var(--green)':'#ffb1a9';document.querySelectorAll('.answer').forEach((b,n)=>{b.disabled=true;if(n===g.correct)b.classList.add('good');else if(n===i)b.classList.add('bad')});let b=document.createElement('button');b.className='btn';b.textContent='Zakończ wyzwanie';b.onclick=()=>finishMiniGame(s);f.after(b)}
 function finishMiniGame(s){profile.xp+=s+10;profile.coins+=Math.max(3,Math.floor(s/10));if(s>=60){profile.stars++;if(activeGame.mission>=0&&!profile.completed.includes(activeGame.mission)){profile.completed.push(activeGame.mission);profile.completed.sort((a,b)=>a-b)}}save();let m=activeGame.mission,id=activeGame.id;activeGame={result:s,mission:m,gameId:id};screen='result';render()}
 function result(){return head('Wynik wyprawy','PODSUMOWANIE')+'<section class="panel" style="text-align:center"><div class="emoji">'+(activeGame.result>=60?'🏆':'🧭')+'</div><h2>'+(activeGame.result>=60?'Świetna robota!':'Każda próba uczy.')+'</h2><p>Zdobyte punkty: <b>'+activeGame.result+'</b></p><p class="note">'+(activeGame.result>=60?'Otrzymujesz gwiazdę i postęp w Atlasie.':'Spróbuj ponownie, aby zdobyć więcej punktów.')+'</p><div class="row" style="justify-content:center"><button class="btn" onclick="startGame(\''+activeGame.gameId+'\', '+activeGame.mission+')">Zagraj ponownie</button><button class="btn alt" onclick="go(\'campaign\')">Kampania</button></div></section>'}
+
+
+if (typeof window !== 'undefined') {
+  const worldPositions = {
+    nexus: [0, 0],
+    green: [-9.5, 6.5],
+    rail: [9.5, 6.5],
+    shapes: [-9.5, -6.5],
+    arena: [9.5, -6.5],
+    tower: [0, -12]
+  };
+  const worldColors = {
+    nexus: '#f1c36d',
+    green: '#5bd29a',
+    rail: '#6cb9ec',
+    shapes: '#bb91ed',
+    arena: '#ee8d65',
+    tower: '#87a8e8'
+  };
+  window.KronikiWorldAPI = Object.freeze({
+    listRealms: () => REALMS.map(realm => {
+      const position = worldPositions[realm.id] || [0, 0];
+      return {
+        id: realm.id,
+        name: realm.name,
+        icon: realm.icon,
+        lore: realm.lore,
+        games: [...realm.games],
+        unlock: realm.unlock,
+        unlocked: unlocked(realm),
+        x3d: position[0],
+        z3d: position[1],
+        color: worldColors[realm.id] || '#f1c36d'
+      };
+    }),
+    isUnlocked: id => {
+      const realm = REALMS.find(item => item.id === id);
+      return Boolean(realm && unlocked(realm));
+    },
+    openRealm: id => openRealm(id)
+  });
+}

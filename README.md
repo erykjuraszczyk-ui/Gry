@@ -1,60 +1,52 @@
-# Kroniki Półki 3.1 — World Online
+# Kroniki Półki 3.2 — 3D World
 
-Autorska, mobilna gra PWA z kampanią, sześcioma krainami, minigrami, Ligą Lokalną i pokojami multiplayer przez Internet.
+Autorska, mobilna gra PWA z sześcioma krainami, proceduralną sceną Three.js, minigrami, kampanią i pokojami multiplayer.
 
 ## Funkcje
 
-- Mapa 2.5D z sześcioma krainami i odblokowywanymi portalami.
-- 12 autorskich tematycznych wyzwań oraz kampania z 12 rozdziałami.
-- Profil podróżnika, awatary, XP, poziomy, monety i gwiazdki.
-- Liga Lokalna dla 2–6 osób na jednym urządzeniu.
-- **World Online 3.1:** pokoje z kodem zaproszenia, 2–6 graczy, gotowość, wspólne rundy, limit czasu, synchronizacja postępu, ponowne dołączenie tokenem i serwerowa punktacja.
-- PWA, Service Worker i lokalny zapis profilu.
+- Proceduralny świat 3D: sześć unoszących się wysp, centralna biblioteka, świątynie, mosty i świecące portale.
+- Kamera perspektywiczna z obrotem, zoomem, obsługą dotyku i animacją unoszących się wysp.
+- Portale 3D prowadzą do krain i przypisanych minigier; zablokowane regiony są oznaczone i nie otwierają się przed spełnieniem progu kampanii.
+- Dostępna lista przycisków regionów i mapa 2D jako tryb zgodności, gdy WebGL lub CDN jest niedostępny.
+- 12 tematycznych minigier, kampania 12 rozdziałów, profil i lokalna Liga.
+- World Online 3.1: pokoje 2–6 osób przez WebSocket, gotowość, zsynchronizowane rundy, punktacja serwerowa i wznowienie sesji.
 
-Minigry są autorskimi, krótkimi wyzwaniami tematycznymi. Nie kopiują komercyjnych plansz, instrukcji ani grafik.
+## Technologia 3D
 
-## Wymagania
+- Three.js `0.187.0`, przypięty w `package.json` i import map.
+- Oficjalne moduły ESM i dodatek OrbitControls pobierane z jednego źródła jsDelivr.
+- Geometria świata tworzona proceduralnie z podstawowych brył Three.js; nie wymaga zewnętrznych modeli 3D.
+- Renderowanie ogranicza pixel ratio do 1.35 i wyłącza kosztowne cienie, aby zachować rozsądną wydajność urządzeń mobilnych.
+- Three.js jest biblioteką na licencji MIT. Źródło i wydanie: https://github.com/mrdoob/three.js oraz https://www.npmjs.com/package/three.
 
-- Node.js 26 LTS (wspierane jest również Node.js 24 LTS).
-- npm.
-- Przeglądarka z obsługą PWA i WebSocket.
+## Uruchomienie
 
-## Instalacja i uruchomienie
-
-Zainstaluj zależności i uruchom testy. Do konfiguracji produkcyjnego originu skopiuj `.env.example` do `.env` i wpisz właściwą domenę PWA (lokalnie możesz pominąć `.env`):
+Wymagany Node.js 26 LTS lub 24 LTS.
 
 ```bash
 npm install
 npm test
-```
-
-Uruchom serwer pokoi:
-
-```bash
 npm start
 ```
 
-Serwer domyślnie nasłuchuje na porcie 8787 i udostępnia:
-- `GET /health` — status usługi,
-- `GET /` — informacje o WebSocket,
-- `/ws` — połączenie WebSocket.
+Dla samego interfejsu PWA można uruchomić prosty serwer statyczny:
 
-W PWA otwórz zakładkę **Online** i wpisz `ws://localhost:8787/ws` podczas testów na tym samym komputerze. Na telefonie wpisz adres IP komputera w lokalnej sieci, np. `ws://192.168.1.10:8787/ws`, o ile sieć pozwala na takie połączenie.
+```bash
+python3 -m http.server 8080
+```
 
-## Wystawienie serwera do Internetu
+Otwórz `http://localhost:8080`. Import modułu Three.js pobiera bibliotekę z jsDelivr, więc pierwsze uruchomienie sceny 3D wymaga dostępu do Internetu. Gdy moduł lub WebGL jest niedostępny, użytkownik zachowuje dostęp do mapy 2D i przycisków krain. Po udanym pobraniu Service Worker może przechowywać zasoby modułów w cache przeglądarki.
 
-W produkcji używaj HTTPS/WSS. Umieść serwer za reverse proxy TLS, które przekazuje WebSocket na port 8787 i zachowuje nagłówki Upgrade/Connection. Ustaw zmienną środowiskową `ALLOWED_ORIGINS` na dokładne originy hostujące PWA, rozdzielone przecinkami, np. `https://gry.example.pl`.
+## Sterowanie
 
-Przykładowe ustawienia znajdują się w `.env.example`. Dockerfile pozwala uruchomić usługę w kontenerze.
+- Przeciąganie jednym palcem lub myszą — obrót kamery.
+- Gest szczypania / kółko myszy — przybliżanie i oddalanie.
+- Przycisk Reset kamery — przywrócenie początkowego widoku.
+- Dotknięcie świecącego portalu lub przycisku regionu — otwarcie krainy.
 
-## Jak działa pokój
+## Multiplayer
 
-1. Gospodarz tworzy pokój i otrzymuje sześci znakowy kod.
-2. Pozostali gracze dołączają kodem; maksymalnie sześć osób.
-3. Każdy uczestnik oznacza gotowość.
-4. Gospodarz uruchamia pięć wspólnych rund.
-5. Serwer przyjmuje najwyżej jedną odpowiedź na gracza i rundę, pilnuje limitu czasu oraz przyznaje punkty.
-6. Token sesji pozwala wznowić połączenie po chwilowym rozłączeniu.
+Uruchom serwer WebSocket przez `npm start`. W zakładce Online podaj adres `ws://localhost:8787/ws` dla testów lokalnych albo adres `wss://...` hostowanego serwera. Publiczne pokoje wymagają TLS/WSS i poprawnego `ALLOWED_ORIGINS`. Pokoje są tymczasowe i przechowywane w pamięci serwera.
 
 ## Testy
 
@@ -62,16 +54,12 @@ Przykładowe ustawienia znajdują się w `.env.example`. Dockerfile pozwala uruc
 npm test
 ```
 
-Testy obejmują uruchomienie PWA, migrację lokalnego zapisu, świat gry, ligę lokalną, tworzenie pokoju, dołączanie, wznowienie połączenia, gotowość, punktację i odmowę akcji nieuprawnionemu graczowi.
+Testy sprawdzają start PWA, migrację zapisów, sześć krain, dostępny fallback 2D, spójność geometrii 3D, przepływy ligi i integracyjny przepływ WebSocket.
 
-## Ograniczenia MVP 3.1
+## Ograniczenia wydania 3.2
 
-- Pokoje i wyniki online są przechowywane w pamięci procesu. Restart serwera usuwa aktywne pokoje; to nie jest jeszcze trwały backend kont.
-- Nie ma logowania kontami, znajomych, publicznego matchmakingu ani globalnych rankingów.
-- Do produkcji potrzebne są trwała baza danych, monitoring, limity operacyjne i hosting z TLS.
-- Mapa pozostaje widokiem CSS 2.5D; pełna scena WebGL/3D to kolejny etap.
-- Profil i postęp kampanii nadal są lokalne w przeglądarce. Token pokoju jest oddzielny i zapisany lokalnie tylko do wznowienia sesji.
-
-## Prywatność i bezpieczeństwo
-
-Serwer przechowuje token wznowienia jako skrót SHA-256, nie przesyła tokenów pozostałym graczom, weryfikuje odpowiedzi i punktację po stronie serwera, ogranicza rozmiar i tempo wiadomości oraz filtruje originy przeglądarek przez `ALLOWED_ORIGINS`. Nie wysyłaj publicznie tokenów wznowienia.
+- Świat jest proceduralną sceną 3D z podstawowych brył, nie pełnym artystycznym zestawem modeli, animowanych postaci lub gotowych assetów.
+- Nie ma jeszcze interakcji awatara poruszającego się po wyspach ani osobnych fizycznych plansz 3D dla każdej minigry.
+- Rendering 3D wymaga WebGL i pobrania modułów Three.js; mapa 2D pozostaje rozwiązaniem awaryjnym.
+- Pokoje online nadal działają w RAM. Konta, trwała baza, matchmaking i globalne rankingi pozostają poza zakresem MVP.
+- Publiczne wdrożenie WebSocket wymaga hostingu serwera i konfiguracji TLS/WSS.
