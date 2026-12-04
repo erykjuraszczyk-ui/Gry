@@ -13,6 +13,7 @@ let onlineState = {
 };
 
 const ONLINE_SESSION_KEY = 'kronikiPolkiOnlineSession';
+const ONLINE_ACCOUNT_KEY = 'kronikiPolkiAccount';
 const onlineWorldListeners = new Set();
 function onlineWorldEmit(message) {
   for (const listener of onlineWorldListeners) {
@@ -60,6 +61,107 @@ function onlineUrlValue() {
 function onlineNameValue() {
   const input = document.getElementById('onlineName');
   return ((input && input.value.trim()) || profile.name || 'Gracz').slice(0, 24);
+}
+
+function onlineStoredAccount() {
+  try {
+    return JSON.parse(localStorage.getItem(ONLINE_ACCOUNT_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function onlineApiBase() {
+  try {
+    const url = new URL(onlineUrlValue());
+    url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+    url.pathname = '/';
+    url.search = '';
+    url.hash = '';
+    return url.origin;
+  } catch {
+    return '';
+  }
+}
+
+function onlineAccountToken() {
+  const account = onlineStoredAccount();
+  return account && account.baseUrl === onlineApiBase() && typeof account.token === 'string'
+    ? account.token
+    : '';
+}
+
+async function onlineAccountSubmit(mode) {
+  const email = document.getElementById('accountEmail');
+  const password = document.getElementById('accountPassword');
+  const displayName = document.getElementById('accountDisplayName');
+  const body = {
+    email: email ? email.value.trim() : '',
+    password: password ? password.value : ''
+  };
+  if (mode === 'register') body.displayName = displayName ? displayName.value.trim() : '';
+  try {
+    const baseUrl = onlineApiBase();
+    if (!baseUrl) throw new Error('Najpierw podaj prawidłowy adres serwera WebSocket.');
+    const response = await fetch(baseUrl + '/api/auth/' + mode, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || 'Nie udało się wykonać operacji konta.');
+    localStorage.setItem(ONLINE_ACCOUNT_KEY, JSON.stringify({
+      token: data.token,
+      user: data.user,
+      baseUrl,
+      expiresAt: data.expiresAt
+    }));
+    onlineState.error = '';
+    notify(mode === 'register' ? 'Konto utworzone' : 'Zalogowano');
+  } catch (error) {
+    onlineState.error = error.message || 'Nie udało się połączyć z usługą kont.';
+  }
+  render();
+}
+
+async function onlineAccountLogout() {
+  const account = onlineStoredAccount();
+  try {
+    if (account && account.token && account.baseUrl === onlineApiBase()) {
+      const response = await fetch(account.baseUrl + '/api/auth/logout', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + account.token }
+      });
+      if (!response.ok && response.status !== 401) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.message || 'Nie udało się wylogować.');
+      }
+    }
+    localStorage.removeItem(ONLINE_ACCOUNT_KEY);
+    onlineState.error = '';
+  } catch (error) {
+    onlineState.error = error.message || 'Nie udało się wylogować.';
+  }
+  render();
+}
+
+function onlineAccountView() {
+  const account = onlineStoredAccount();
+  if (account && account.user && account.baseUrl === onlineApiBase()) {
+    return '<section class="panel"><div class="eyebrow">TOŻSAMOŚĆ GRACZA</div><h3>' +
+      esc(account.user.name) + '</h3><p class="note">' + esc(account.user.email) +
+      '</p><p class="note">Twoje konto będzie przypisywane do nowych pokoi multiplayer.</p>' +
+      '<button class="btn alt" onclick="onlineAccountLogout()">Wyloguj konto</button></section>';
+  }
+  const mismatch = account && account.user && account.baseUrl !== onlineApiBase();
+  return '<section class="panel"><div class="eyebrow">TOŻSAMOŚĆ GRACZA</div><h3>Konto gracza</h3>' +
+    (mismatch ? '<p class="note">Zapisane konto należy do innego serwera. Ustaw właściwy adres serwera, aby go użyć.</p>' : '') +
+    '<label class="note" for="accountEmail">E-mail</label><input class="field" id="accountEmail" type="email" autocomplete="email" maxlength="254" placeholder="gracz@example.com">' +
+    (mismatch ? '' : '<label class="note" for="accountDisplayName">Nazwa gracza (rejestracja)</label><input class="field" id="accountDisplayName" maxlength="24" autocomplete="nickname" placeholder="Twoja nazwa">') +
+    '<label class="note" for="accountPassword">Hasło</label><input class="field" id="accountPassword" type="password" maxlength="128" autocomplete="current-password" placeholder="Minimum 10 znaków">' +
+    '<div class="row"><button class="btn" onclick="onlineAccountSubmit(\'login\')">Zaloguj</button>' +
+    (mismatch ? '' : '<button class="btn alt" onclick="onlineAccountSubmit(\'register\')">Utwórz konto</button>') +
+    '</div><p class="note">Możesz nadal grać jako gość. Konto jest przechowywane na serwerze; przeglądarka zapisuje token sesji i podstawowe dane wyświetlane konta.</p></section>';
 }
 
 function onlineSend(message) {
@@ -189,6 +291,10 @@ function onlineHandleMessage(message) {
       onlineState.leaderboard = message.leaderboard || [];
       if (onlineState.room) onlineState.room.status = 'finished';
       break;
+    case 'identity.linked':
+      onlineState.error = '';
+      notify('Profil gracza połączony z kontem');
+      break;
     case 'server.error':
       onlineState.error = message.message || 'Błąd serwera.';
       break;
@@ -202,7 +308,7 @@ function onlineHandleMessage(message) {
 }
 
 function onlineHost() {
-  onlineConnect({ type: 'room.create', name: onlineNameValue() });
+  onlineConnect({ type: 'room.create', name: onlineNameValue(), accountToken: onlineAccountToken() || undefined });
 }
 
 function onlineJoin() {
@@ -213,7 +319,7 @@ function onlineJoin() {
     render();
     return;
   }
-  onlineConnect({ type: 'room.join', roomCode, name: onlineNameValue() });
+  onlineConnect({ type: 'room.join', roomCode, name: onlineNameValue(), accountToken: onlineAccountToken() || undefined });
 }
 
 function onlineResume() {
@@ -226,6 +332,16 @@ function onlineResume() {
   onlineState.session = saved;
   onlineState.url = saved.url || onlineDefaultUrl();
   onlineConnect({ type: 'room.resume', roomCode: saved.roomCode, token: saved.token });
+}
+
+function onlineLinkAccount() {
+  const accountToken = onlineAccountToken();
+  if (!accountToken) {
+    onlineState.error = 'Najpierw zaloguj konto na tym samym serwerze.';
+    render();
+    return;
+  }
+  onlineSend({ type: 'player.account.link', accountToken });
 }
 
 function onlineToggleReady() {
@@ -275,7 +391,7 @@ function onlineRoomPlayers(room) {
     esc(player.name) + (player.id === room.selfId ? ' (Ty)' : '') +
     '</span><span class="' + (player.connected ? 'online' : 'offline') + '">' +
     (player.connected ? '● online' : '○ offline') + ' · ' +
-    (player.ready ? 'gotowy' : 'niegotowy') + (player.score ? ' · ' + player.score + ' pkt' : '') +
+    (player.ready ? 'gotowy' : 'niegotowy') + (player.registered ? ' · konto' : '') + (player.score ? ' · ' + player.score + ' pkt' : '') +
     '</span></div>'
   ).join('') + '</div>';
 }
@@ -283,12 +399,16 @@ function onlineRoomPlayers(room) {
 function onlineLobbyView(room) {
   const self = room.players.find(player => player.id === room.selfId);
   const ready = Boolean(self && self.ready);
+  const linkAccount = self && !self.registered && onlineAccountToken()
+    ? '<button class="btn alt" onclick="onlineLinkAccount()">Połącz profil z kontem</button>'
+    : '';
   return '<section class="panel"><div class="online-room-code"><div><div class="eyebrow">KOD ZAPROSZENIA</div><strong>' +
     esc(room.roomCode) + '</strong></div><button class="btn alt" onclick="navigator.clipboard&&navigator.clipboard.writeText(\'' +
     esc(room.roomCode) + '\').then(()=>notify(\'Kod skopiowany\')).catch(()=>notify(\'Nie udało się skopiować kodu\'))">Kopiuj kod</button></div>' +
     '<p class="note">Przekaż kod pozostałym graczom. Maksymalnie 6 osób.</p><h3>Gracze</h3>' +
     onlineRoomPlayers(room) +
     '<div class="row"><button class="btn alt" onclick="onlineToggleReady()">' + (ready ? '✓ Gotowy — zmień status' : 'Oznacz jako gotowy') + '</button>' +
+    linkAccount +
     (room.isHost ? '<button class="btn" ' + (room.canStart ? '' : 'disabled') + ' onclick="onlineStartMatch()">Rozpocznij grę</button>' : '') +
     '<button class="btn alt" onclick="onlineLeave()">Opuść pokój</button></div>' +
     (room.isHost && !room.canStart ? '<p class="note">Start będzie dostępny, gdy co najmniej dwie osoby będą połączone i gotowe.</p>' : '') +
@@ -339,7 +459,7 @@ function onlineView() {
     statusText + '</span></div><label class="note" for="onlineUrl">Adres WebSocket</label><input class="field" id="onlineUrl" value="' +
     esc(onlineState.url || (saved && saved.url) || onlineDefaultUrl()) + '" placeholder="wss://twoj-serwer.example/ws">' +
     '<label class="note" for="onlineName">Nazwa gracza</label><input class="field" id="onlineName" maxlength="24" value="' +
-    esc((saved && saved.name) || profile.name || 'Gracz') + '">';
+    esc((saved && saved.name) || profile.name || 'Gracz') + '">' + onlineAccountView();
   if (onlineState.error) html += '<p class="online-error" role="alert">' + esc(onlineState.error) + '</p>';
   if (onlineState.room) {
     const room = onlineState.room;
@@ -358,6 +478,6 @@ function onlineView() {
       html += '<button class="btn alt" onclick="onlineResume()">Wznów ostatni pokój (' + esc(saved.roomCode) + ')</button>';
     }
   }
-  html += '<p class="note">Do gry przez Internet potrzebny jest działający serwer Kroniki Półki Online z adresem wss://. Pokoje są tymczasowe i znikają po wygaśnięciu albo restarcie serwera.</p></section>';
+  html += '<p class="note">Serwer obsługuje konta graczy, profile gości i pokoje multiplayer. Konta wymagają konfiguracji HTTPS/WSS oraz trwałego wolumenu danych serwera.</p></section>';
   return html;
 }
