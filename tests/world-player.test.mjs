@@ -21,7 +21,7 @@ test('explorer character is a procedural 3D model with animated body parts', () 
 test('movement bounds allow island platforms and block the void', () => {
   assert.equal(isWalkablePosition(0, 0, islands), true);
   assert.equal(isWalkablePosition(-9.5, 6.5, islands), true);
-  assert.equal(isWalkablePosition(4.5, 3.25, islands), false);
+  assert.equal(isWalkablePosition(0, 10, islands), false);
   assert.equal(isWalkablePosition(30, 30, islands), false);
 });
 
