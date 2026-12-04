@@ -4,7 +4,7 @@
   "private": true,
   "description": "Kroniki Półki 3.1 — World Online",
   "scripts": {
-    "start": "node server/index.js",
+    "start": "node --env-file-if-exists=.env server/index.js",
     "test": "node tests/smoke.cjs && node --test tests/server.test.cjs"
   },
   "engines": {
