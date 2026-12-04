@@ -193,6 +193,7 @@ function createAuthService(options = {}) {
 
     const salt = crypto.randomBytes(16);
     const passwordHash = await derivePassword(password, salt);
+    if (emailIndex.has(email)) throw authError(409, 'email_taken', 'Konto z tym adresem e-mail już istnieje.');
     const account = {
       id: crypto.randomUUID(),
       email,
