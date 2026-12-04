@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const http = require('node:http');
 const { WebSocket, WebSocketServer } = require('ws');
 
@@ -53,6 +55,8 @@ function json(res, status, body) {
 
 function createGameServer(options = {}) {
   const rooms = new Map();
+  const storePath = options.storePath === null ? null : (options.storePath || process.env.GAME_DATA_FILE || path.join(process.cwd(), '.data', 'kroniki-polki.json'));
+  let storeError = null;
   const allowedOrigins = new Set(
     (options.allowedOrigins ?? (process.env.ALLOWED_ORIGINS || '').split(','))
       .map(value => String(value).trim())
@@ -64,6 +68,86 @@ function createGameServer(options = {}) {
   const maxConnectionsPerMinute = options.maxConnectionsPerMinute ?? 30;
   const connectionAttempts = new Map();
 
+  function persistRooms() {
+    if (!storePath) return true;
+    try {
+      const snapshot = {
+        version: 1,
+        savedAt: Date.now(),
+        rooms: [...rooms.values()].map(room => ({
+          code: room.code,
+          hostId: room.hostId,
+          createdAt: room.createdAt,
+          lastActivity: room.lastActivity,
+          players: [...room.players.values()].map(player => ({
+            id: player.id,
+            name: player.name,
+            tokenHash: player.tokenHash.toString('hex'),
+            score: player.score,
+            world: player.world ? { x: player.world.x, z: player.world.z, yaw: player.world.yaw } : null
+          }))
+        }))
+      };
+      fs.mkdirSync(path.dirname(storePath), { recursive: true });
+      const temporaryPath = storePath + '.' + process.pid + '.tmp';
+      fs.writeFileSync(temporaryPath, JSON.stringify(snapshot), { mode: 0o600 });
+      fs.renameSync(temporaryPath, storePath);
+      try { fs.chmodSync(storePath, 0o600); } catch {}
+      storeError = null;
+      return true;
+    } catch (error) {
+      storeError = error.message;
+      process.stderr.write('Persistent store write failed: ' + error.message + '\\n');
+      return false;
+    }
+  }
+
+  function restoreRooms() {
+    if (!storePath || !fs.existsSync(storePath)) return;
+    const stat = fs.statSync(storePath);
+    if (!stat.isFile() || stat.size > 10 * 1024 * 1024) throw new Error('Plik magazynu gry ma nieprawidłowy rozmiar.');
+    let parsed;
+    try { parsed = JSON.parse(fs.readFileSync(storePath, 'utf8')); }
+    catch { throw new Error('Nie można odczytać magazynu gry; plik nie został nadpisany.'); }
+    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.rooms) || parsed.rooms.length > MAX_ROOMS) {
+      throw new Error('Nieobsługiwana lub nieprawidłowa struktura magazynu gry.');
+    }
+    const now = Date.now();
+    for (const saved of parsed.rooms) {
+      if (!saved || typeof saved.code !== 'string' || !/^[A-HJ-NP-Z2-9]{6}$/.test(saved.code) ||
+          !Array.isArray(saved.players) || saved.players.length < 1 || saved.players.length > MAX_PLAYERS) continue;
+      const players = new Map();
+      for (const item of saved.players) {
+        if (!item || typeof item.id !== 'string' || item.id.length > 80 ||
+            typeof item.name !== 'string' || typeof item.tokenHash !== 'string' ||
+            !/^[a-f0-9]{64}$/i.test(item.tokenHash) || !Number.isFinite(item.score)) continue;
+        let world = null;
+        if (item.world && Number.isFinite(item.world.x) && Number.isFinite(item.world.z) &&
+            Number.isFinite(item.world.yaw) && Math.abs(item.world.x) <= 20 &&
+            Math.abs(item.world.z) <= 20 && Math.abs(item.world.yaw) <= Math.PI * 4) {
+          world = { x: item.world.x, z: item.world.z, yaw: item.world.yaw, updatedAt: now };
+        }
+        players.set(item.id, {
+          id: item.id, name: cleanName(item.name) || 'Gracz',
+          tokenHash: Buffer.from(item.tokenHash, 'hex'),
+          ready: false, score: Math.max(0, Math.min(1_000_000, Math.floor(item.score))),
+          ws: null, world
+        });
+      }
+      if (!players.size || !players.has(saved.hostId)) continue;
+      const lastActivity = Number.isFinite(saved.lastActivity) ? saved.lastActivity : now;
+      if (now - lastActivity > roomTtlMs) continue;
+      rooms.set(saved.code, {
+        code: saved.code, hostId: saved.hostId, players, status: 'lobby',
+        roundIndex: 0, currentRound: null, timer: null,
+        createdAt: Number.isFinite(saved.createdAt) ? saved.createdAt : now,
+        lastActivity, finishedAt: null, lastPersistAt: now
+      });
+    }
+  }
+
+  restoreRooms();
+
   const server = http.createServer((req, res) => {
     const pathname = new URL(req.url || '/', 'http://localhost').pathname;
     if (req.method === 'GET' && pathname === '/health') {
@@ -71,7 +155,8 @@ function createGameServer(options = {}) {
         ok: true,
         service: 'kroniki-polki-online',
         rooms: rooms.size,
-        activeRooms: [...rooms.values()].filter(room => room.status === 'playing').length
+        activeRooms: [...rooms.values()].filter(room => room.status === 'playing').length,
+        persistence: storePath ? (storeError ? 'degraded' : 'enabled') : 'disabled'
       });
     }
     if (req.method === 'GET' && pathname === '/') {
@@ -208,6 +293,7 @@ function createGameServer(options = {}) {
     room.status = 'finished';
     room.finishedAt = Date.now();
     room.currentRound = null;
+    persistRooms();
     const board = leaderboard(room);
     for (const player of room.players.values()) {
       send(player.ws, { type: 'match.finished', leaderboard: board });
@@ -262,6 +348,7 @@ function createGameServer(options = {}) {
       });
     }
     room.currentRound = null;
+    persistRooms();
     room.timer = setTimeout(() => {
       room.roundIndex += 1;
       startRound(room);
@@ -323,6 +410,7 @@ function createGameServer(options = {}) {
     const { player, token } = createPlayer(room, cleanName(message.name), true);
     room.hostId = player.id;
     rooms.set(code, room);
+    persistRooms();
     bindPlayer(ws, room, player, token);
   }
 
@@ -335,6 +423,7 @@ function createGameServer(options = {}) {
     if (room.status !== 'lobby') return fail(ws, 'match_started', 'Ta rozgrywka już trwa.');
     if (room.players.size >= MAX_PLAYERS) return fail(ws, 'room_full', 'Pokój może pomieścić maksymalnie sześć osób.');
     const { player, token } = createPlayer(room, cleanName(message.name), false);
+    persistRooms();
     bindPlayer(ws, room, player, token);
   }
 
@@ -357,6 +446,7 @@ function createGameServer(options = {}) {
     if (room.status !== 'lobby') return fail(ws, 'match_started', 'Nie można zmienić gotowości podczas rozgrywki.');
     if (typeof message.ready !== 'boolean') return fail(ws, 'invalid_ready', 'Pole ready musi być wartością logiczną.');
     player.ready = message.ready;
+    persistRooms();
     sendRoomState(room);
   }
 
@@ -375,6 +465,7 @@ function createGameServer(options = {}) {
     room.status = 'playing';
     room.roundIndex = 0;
     for (const item of room.players.values()) item.score = 0;
+    persistRooms();
     sendRoomState(room);
     startRound(room);
   }
@@ -395,6 +486,7 @@ function createGameServer(options = {}) {
     if (current.answers.has(player.id)) return fail(ws, 'already_answered', 'Odpowiedź została już zapisana.');
     if (Date.now() > current.endsAt) return fail(ws, 'answer_expired', 'Czas na odpowiedź minął.');
     current.answers.set(player.id, { choiceIndex: message.choiceIndex, submittedAt: Date.now() });
+    persistRooms();
     send(ws, { type: 'answer.receipt', accepted: true });
     sendProgress(room);
     if (current.answers.size === room.players.size) finishRound(room);
@@ -425,6 +517,7 @@ function createGameServer(options = {}) {
     if (!validWorldPosition(message)) return fail(ws, 'invalid_world_position', 'Pozycja gracza jest nieprawidłowa.');
     player.world = { x: message.x, z: message.z, yaw: message.yaw, updatedAt: Date.now() };
     room.lastActivity = Date.now();
+    persistRooms();
     send(ws, { type: 'world.snapshot', players: worldSnapshot(room).filter(item => item.id !== player.id) });
     broadcastWorld(room, { type: 'world.player.join', player: { id: player.id, name: player.name, x: player.world.x, z: player.world.z, yaw: player.world.yaw } }, player.id);
   }
@@ -442,6 +535,10 @@ function createGameServer(options = {}) {
     if (distance > Math.max(1.35, elapsed * 9 + 0.4)) return fail(ws, 'world_speed_limit', 'Ruch przekracza dozwoloną prędkość.');
     player.world = { x: message.x, z: message.z, yaw: message.yaw, updatedAt: now };
     room.lastActivity = now;
+    if (now - (room.lastPersistAt || 0) >= 5000) {
+      room.lastPersistAt = now;
+      persistRooms();
+    }
     broadcastWorld(room, { type: 'world.player.move', player: { id: player.id, name: player.name, x: player.world.x, z: player.world.z, yaw: player.world.yaw } }, player.id);
   }
 
@@ -452,6 +549,7 @@ function createGameServer(options = {}) {
     if (!player.world) return;
     player.world = null;
     room.lastActivity = Date.now();
+    persistRooms();
     broadcastWorld(room, { type: 'world.player.left', playerId: player.id }, player.id);
   }
 
@@ -470,10 +568,12 @@ function createGameServer(options = {}) {
       room.players.delete(player.id);
       if (room.players.size === 0) {
         rooms.delete(room.code);
+        persistRooms();
         return;
       }
       if (room.hostId === player.id) room.hostId = room.players.keys().next().value;
     }
+    persistRooms();
     sendRoomState(room);
   }
 
@@ -531,11 +631,8 @@ function createGameServer(options = {}) {
         player.world = null;
         broadcastWorld(room, { type: 'world.player.left', playerId: player.id }, player.id);
       }
-      if (player.world) {
-        player.world = null;
-        broadcastWorld(room, { type: 'world.player.left', playerId: player.id }, player.id);
-      }
       player.ws = null;
+      persistRooms();
       sendRoomState(room);
     });
   });
@@ -553,6 +650,7 @@ function createGameServer(options = {}) {
         rooms.delete(room.code);
       }
     }
+    persistRooms();
     for (const [ip, record] of connectionAttempts) {
       if (now - record.start > 60_000) connectionAttempts.delete(ip);
     }
@@ -577,6 +675,7 @@ function createGameServer(options = {}) {
 
   function close() {
     if (cleanupTimer) clearInterval(cleanupTimer);
+    persistRooms();
     for (const room of rooms.values()) clearRoomTimer(room);
     for (const client of wss.clients) client.close(1001, 'Server shutting down');
     return new Promise(resolve => {
