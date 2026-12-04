@@ -547,6 +547,29 @@ function createGameServer(options = {}) {
     bindPlayer(ws, room, player, null);
   }
 
+  function handleAccountLink(ws, message) {
+    const found = playerFor(ws);
+    if (!found) return fail(ws, 'not_in_room', 'Najpierw dołącz do pokoju.');
+    const { room, player } = found;
+    if (typeof message.accountToken !== 'string' || !message.accountToken) {
+      return fail(ws, 'account_session_invalid', 'Zaloguj się, aby połączyć konto.');
+    }
+    const account = authService.authenticate(message.accountToken);
+    if (!account) return fail(ws, 'account_session_invalid', 'Sesja konta wygasła. Zaloguj się ponownie.');
+    if (player.accountId && player.accountId !== account.id) {
+      return fail(ws, 'account_already_linked', 'Ten profil jest już połączony z innym kontem.');
+    }
+    if ([...room.players.values()].some(item => item.id !== player.id && item.accountId === account.id)) {
+      return fail(ws, 'account_already_in_room', 'To konto jest już używane w tym pokoju.');
+    }
+    player.accountId = account.id;
+    player.name = account.name;
+    room.lastActivity = Date.now();
+    persistRooms();
+    sendRoomState(room);
+    send(ws, { type: 'identity.linked', user: account });
+  }
+
   function handleReady(ws, message) {
     const found = playerFor(ws);
     if (!found) return fail(ws, 'not_in_room', 'Najpierw dołącz do pokoju.');
@@ -719,6 +742,7 @@ function createGameServer(options = {}) {
         case 'room.create': return handleCreate(ws, message);
         case 'room.join': return handleJoin(ws, message);
         case 'room.resume': return handleResume(ws, message);
+        case 'player.account.link': return handleAccountLink(ws, message);
         case 'player.ready': return handleReady(ws, message);
         case 'match.start': return handleStart(ws);
         case 'answer.submit': return handleAnswer(ws, message);
