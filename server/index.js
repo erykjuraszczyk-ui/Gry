@@ -463,6 +463,10 @@ function createGameServer(options = {}) {
       if (!found) return;
       const { room, player } = found;
       room.lastActivity = Date.now();
+      if (player.world) {
+        player.world = null;
+        broadcastWorld(room, { type: 'world.player.left', playerId: player.id }, player.id);
+      }
       player.ws = null;
       sendRoomState(room);
     });
