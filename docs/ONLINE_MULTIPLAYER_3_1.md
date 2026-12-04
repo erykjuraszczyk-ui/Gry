@@ -55,5 +55,5 @@ Na produkcji ustaw `ALLOWED_ORIGINS` na dokładne originy PWA i zakończ TLS na 
 
 - Pokoje są ulotne i przechowywane w RAM. Restart procesu usuwa pokoje.
 - Nie ma kont, globalnego matchmakingu, historii turniejów w chmurze ani trwałej bazy.
-- Token sesji jest przechowywany w localStorage przeglądarki; użytkownik może usunąć go przez opuszczenie pokoju.
+- Token sesji jest przechowywany w localStorage przeglądarki; użytkownik może usunąć go przez opuszczenie pokoju. Po rozłączeniu w zakładce Online dostępna jest opcja wznowienia sesji.
 - Skalowanie do wielu instancji wymaga wspólnego magazynu stanu i koordynacji (np. Redis) albo trwałej bazy.
