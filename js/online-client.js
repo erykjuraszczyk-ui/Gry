@@ -15,8 +15,8 @@ let onlineState = {
 const ONLINE_SESSION_KEY = 'kronikiPolkiOnlineSession';
 
 function onlineDefaultUrl() {
-  const scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
-  return scheme + (location.hostname || 'localhost') + ':8787/ws';
+  if (location.protocol === 'https:') return 'wss://' + (location.hostname || 'localhost') + '/ws';
+  return 'ws://' + (location.hostname || 'localhost') + ':8787/ws';
 }
 
 function onlineStoredSession() {
@@ -276,7 +276,7 @@ function onlinePlayingView(room) {
   if (onlineState.result) {
     const result = onlineState.result;
     return '<section class="panel"><div class="eyebrow">WYNIK RUNDY ' + (result.index + 1) + '</div>' +
-      '<h2>Poprawna odpowiedź: ' + esc(result.correctChoice >= 0 ? (result.correctChoice + 1) : '—') + '</h2>' +
+      '<h2>Poprawna odpowiedź: ' + esc(result.correctAnswer || '—') + '</h2>' +
       '<p>' + esc(result.explanation) + '</p><p class="note">Za chwilę rozpocznie się kolejna runda.</p>' +
       '<h3>Aktualna tabela</h3>' + onlineLeaderboardView(result.leaderboard || []) + '</section>';
   }
@@ -313,6 +313,9 @@ function onlineView() {
     if (room.status === 'lobby') html += onlineLobbyView(room);
     else if (room.status === 'playing') html += onlinePlayingView(room);
     else if (room.status === 'finished') html += onlineFinishedView();
+    if (onlineState.status === 'disconnected' && saved && saved.token) {
+      html += '<button class="btn" onclick="onlineResume()">Połącz ponownie</button>';
+    }
     if (room.status !== 'finished') html += '<button class="btn alt" onclick="onlineLeave()">Opuść pokój</button>';
   } else {
     html += '<div class="row"><button class="btn" onclick="onlineHost()">Utwórz pokój</button></div>' +
