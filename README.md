@@ -1,27 +1,21 @@
-# Kroniki Półki 3.2 — 3D World
+# Kroniki Półki 3.3 — Living World
 
-Autorska, mobilna gra PWA z sześcioma krainami, proceduralną sceną Three.js, minigrami, kampanią i pokojami multiplayer.
+Mobilna gra PWA z eksploracją proceduralnego świata 3D, bohaterem trzecioosobowym, artefaktami, kampanią i pokojami multiplayer.
 
-## Funkcje
+## Nowości 3.3
 
-- Proceduralny świat 3D: sześć unoszących się wysp, centralna biblioteka, świątynie, mosty i świecące portale.
-- Kamera perspektywiczna z obrotem, zoomem, obsługą dotyku i animacją unoszących się wysp.
-- Portale 3D prowadzą do krain i przypisanych minigier; zablokowane regiony są oznaczone i nie otwierają się przed spełnieniem progu kampanii.
-- Dostępna lista przycisków regionów i mapa 2D jako tryb zgodności, gdy WebGL lub CDN jest niedostępny.
-- 12 tematycznych minigier, kampania 12 rozdziałów, profil i lokalna Liga.
-- World Online 3.1: pokoje 2–6 osób przez WebSocket, gotowość, zsynchronizowane rundy, punktacja serwerowa i wznowienie sesji.
-
-## Technologia 3D
-
-- Three.js `0.187.0`, przypięty w `package.json` i import map.
-- Oficjalne moduły ESM i dodatek OrbitControls pobierane z jednego źródła jsDelivr.
-- Geometria świata tworzona proceduralnie z podstawowych brył Three.js; nie wymaga zewnętrznych modeli 3D.
-- Renderowanie ogranicza pixel ratio do 1.35 i wyłącza kosztowne cienie, aby zachować rozsądną wydajność urządzeń mobilnych.
-- Three.js jest biblioteką na licencji MIT. Źródło i wydanie: https://github.com/mrdoob/three.js oraz https://www.npmjs.com/package/three.
+- Sterowalny bohater 3D z proceduralnie zbudowanym modelem.
+- Kamera trzecioosobowa podążająca za graczem.
+- Sterowanie WASD / strzałkami, joystickiem dotykowym, skokiem i akcją interakcji.
+- Ruch ograniczony do platform wysp i korytarzy mostów.
+- Sześć kryształów pamięci do zebrania, po jednym na każdej wyspie.
+- Trwały zapis zebranych artefaktów w profilu, nagrody +10 monet i +15 XP za nowy artefakt.
+- Interakcja z portalem po podejściu do niego: przycisk AKCJA lub klawisz E.
+- Zachowany fallback 2D i dotychczasowe minigry / pokoje online.
 
 ## Uruchomienie
 
-Wymagany Node.js 26 LTS lub 24 LTS.
+Wymagany Node.js 24+.
 
 ```bash
 npm install
@@ -29,37 +23,38 @@ npm test
 npm start
 ```
 
-Dla samego interfejsu PWA można uruchomić prosty serwer statyczny:
+Dla samego PWA uruchom serwer statyczny w katalogu projektu:
 
 ```bash
 python3 -m http.server 8080
 ```
 
-Otwórz `http://localhost:8080`. Import modułu Three.js pobiera bibliotekę z jsDelivr, więc pierwsze uruchomienie sceny 3D wymaga dostępu do Internetu. Gdy moduł lub WebGL jest niedostępny, użytkownik zachowuje dostęp do mapy 2D i przycisków krain. Po udanym pobraniu Service Worker może przechowywać zasoby modułów w cache przeglądarki.
+Otwórz `http://localhost:8080`. Renderowanie 3D wymaga WebGL oraz pobrania Three.js 0.187.0 z jsDelivr. Gdy WebGL nie jest dostępny, użytkownik może nadal korzystać z mapy 2D i listy krain.
 
 ## Sterowanie
 
-- Przeciąganie jednym palcem lub myszą — obrót kamery.
-- Gest szczypania / kółko myszy — przybliżanie i oddalanie.
-- Przycisk Reset kamery — przywrócenie początkowego widoku.
-- Dotknięcie świecącego portalu lub przycisku regionu — otwarcie krainy.
+| Akcja | Sterowanie |
+|---|---|
+| Ruch | Joystick ekranowy / WASD / strzałki |
+| Skok | Przycisk SKOK / spacja |
+| Wejście do portalu | Przycisk AKCJA / E / Enter |
+| Kamera | Przeciąganie sceny / gest szczypania |
+
+## Artefakty
+
+Każda wyspa zawiera jeden kryształ pamięci. Zbieranie jest zapisywane lokalnie w profilu. Powtórne zebranie tego samego kryształu nie przyznaje kolejnej nagrody.
 
 ## Multiplayer
 
-Uruchom serwer WebSocket przez `npm start`. W zakładce Online podaj adres `ws://localhost:8787/ws` dla testów lokalnych albo adres `wss://...` hostowanego serwera. Publiczne pokoje wymagają TLS/WSS i poprawnego `ALLOWED_ORIGINS`. Pokoje są tymczasowe i przechowywane w pamięci serwera.
+Wersja 3.3 zachowuje pokoje pytań i odpowiedzi z 3.1/3.2. Synchronizacja pozycji awatarów między klientami nie jest jeszcze aktywna; jest to osobny zakres kolejnej iteracji.
 
 ## Testy
 
-```bash
-npm test
-```
+`npm test` sprawdza istniejący smoke test, geometrię 3D, nawigację gracza, granice wysp i logikę nagród oraz testy serwera.
 
-Testy sprawdzają start PWA, migrację zapisów, sześć krain, dostępny fallback 2D, spójność geometrii 3D, przepływy ligi i integracyjny przepływ WebSocket.
+## Ograniczenia
 
-## Ograniczenia wydania 3.2
-
-- Świat jest proceduralną sceną 3D z podstawowych brył, nie pełnym artystycznym zestawem modeli, animowanych postaci lub gotowych assetów.
-- Nie ma jeszcze interakcji awatara poruszającego się po wyspach ani osobnych fizycznych plansz 3D dla każdej minigry.
-- Rendering 3D wymaga WebGL i pobrania modułów Three.js; mapa 2D pozostaje rozwiązaniem awaryjnym.
-- Pokoje online nadal działają w RAM. Konta, trwała baza, matchmaking i globalne rankingi pozostają poza zakresem MVP.
-- Publiczne wdrożenie WebSocket wymaga hostingu serwera i konfiguracji TLS/WSS.
+- Model bohatera jest proceduralny i stylizowany, bez zewnętrznych animacji szkieletowych.
+- Ruch i skok są lokalne; nie ma jeszcze synchronizacji pozycji innych graczy.
+- Fizyka jest uproszczona, oparta na obszarach wysp i korytarzach mostów, bez pełnego silnika fizycznego.
+- Nie wykonano jeszcze pomiarów FPS na fizycznym REDMAGIC 7.

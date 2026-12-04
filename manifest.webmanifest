@@ -1,7 +1,7 @@
 {
-  "name": "Kroniki Półki 3.2 — 3D World",
+  "name": "Kroniki Półki 3.3 — Living World",
   "short_name": "Kroniki 3D",
-  "description": "Trójwymiarowy świat gier, kampania, Liga Lokalna i pokoje multiplayer.",
+  "description": "Eksploracja świata 3D, bohater, artefakty, minigry i multiplayer.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createExplorer } from './world-player.mjs';
 
 export const WORLD_LAYOUT = Object.freeze([
   Object.freeze({ id: 'nexus', name: 'Biblioteka Centralna', icon: '🏛️', x: 0, z: 0, color: '#f1c36d', unlock: 0 }),
@@ -154,6 +155,17 @@ function addBridge(THREE, world, from, to, unlocked) {
     metalness: 0.28
   });
   addMesh(THREE, world, geometry, material);
+  const dx = end.x - start.x;
+  const dz = end.z - start.z;
+  const length = Math.hypot(dx, dz);
+  const walkway = addMesh(
+    THREE,
+    world,
+    new THREE.BoxGeometry(length, 0.14, 1.05),
+    createMaterial(THREE, unlocked ? 0x71899a : 0x465564, { roughness: 0.82 }),
+    [(start.x + end.x) / 2, 0.58, (start.z + end.z) / 2]
+  );
+  walkway.rotation.y = -Math.atan2(dz, dx);
 }
 
 function addStars(THREE, scene) {
@@ -242,7 +254,7 @@ function bootWorld() {
   });
   const built = buildWorldScene(THREE, worldData);
   const camera = new THREE.PerspectiveCamera(43, 1, 0.1, 100);
-  camera.position.set(0, 21, 29);
+  camera.position.set(0, 5.2, 8.6);
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -253,19 +265,21 @@ function bootWorld() {
   mount.appendChild(renderer.domElement);
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 0.8, -1.0);
+  controls.target.set(0, 1.7, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.055;
   controls.enablePan = false;
   controls.enableRotate = true;
   controls.enableZoom = true;
-  controls.autoRotate = true;
+  controls.autoRotate = false;
   controls.autoRotateSpeed = 0.24;
-  controls.minDistance = 18;
-  controls.maxDistance = 43;
-  controls.minPolarAngle = 0.55;
-  controls.maxPolarAngle = 1.38;
+  controls.minDistance = 4.5;
+  controls.maxDistance = 13;
+  controls.minPolarAngle = 0.72;
+  controls.maxPolarAngle = 1.48;
   controls.update();
+
+  const explorer = createExplorer({ THREE, built, camera, controls, renderer, mount, api, onStatus: showRealmStatus });
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -328,7 +342,9 @@ function bootWorld() {
   function animate() {
     if (disposed) return;
     animationId = window.requestAnimationFrame(animate);
-    const elapsed = clock.getElapsedTime();
+    const delta = Math.min(clock.getDelta(), 0.05);
+    const elapsed = clock.elapsedTime;
+    explorer.update(delta, elapsed);
     for (const island of built.islands) {
       island.group.position.y = 0.22 + Math.sin(elapsed * 0.62 + island.group.userData.floatOffset) * 0.14;
       for (const portal of island.portals) {
@@ -343,8 +359,8 @@ function bootWorld() {
   animate();
 
   function resetView() {
-    camera.position.set(0, 21, 29);
-    controls.target.set(0, 0.8, -1);
+    camera.position.set(explorer.player.position.x, explorer.player.position.y + 5.2, explorer.player.position.z + 8.6);
+    controls.target.set(explorer.player.position.x, explorer.player.position.y + 1.0, explorer.player.position.z);
     controls.update();
   }
 
@@ -358,6 +374,7 @@ function bootWorld() {
     else window.removeEventListener('resize', resize);
     renderer.domElement.removeEventListener('pointerdown', onPointerDown);
     renderer.domElement.removeEventListener('pointerup', onPointerUp);
+    explorer.dispose();
     controls.dispose();
     built.scene.traverse(object => {
       if (object.geometry && typeof object.geometry.dispose === 'function') object.geometry.dispose();
