@@ -21,7 +21,7 @@ Minigry są autorskimi, krótkimi wyzwaniami tematycznymi. Nie kopiują komercyj
 
 ## Instalacja i uruchomienie
 
-Zainstaluj zależności i uruchom testy:
+Zainstaluj zależności i uruchom testy. Do konfiguracji produkcyjnego originu skopiuj `.env.example` do `.env` i wpisz właściwą domenę PWA (lokalnie możesz pominąć `.env`):
 
 ```bash
 npm install
