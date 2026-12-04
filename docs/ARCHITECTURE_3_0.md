@@ -1,15 +1,19 @@
 # Architektura Kroniki Półki 3.0
 
-## Warstwy
-1. **Presentation** — responsywny interfejs HTML/CSS; Start, Świat, Kampania, Minigry, Kolekcja, Liga i Zasady.
-2. **World model** — katalog `REALMS`, pozycje regionów, minigry i progi odblokowania.
-3. **Game domain** — katalog `MODES`, rozdziały `MISSIONS`, 12 minigier i logika Ligi Lokalnej.
-4. **Progression** — ukończone rozdziały, fragmenty Atlasu, XP, poziom, awatar, monety i gwiazdki.
-5. **Persistence** — `localStorage` pod kluczem `kronikiPolkiSave`; brakujące pola profilu są uzupełniane wartościami domyślnymi.
-6. **Offline shell** — `manifest.webmanifest`, `icon.svg`, `sw.js` i cache `kroniki-polki-v3`.
+## Warstwy aplikacji
+
+1. Presentation — responsywny interfejs HTML/CSS; zakładki Start, Świat, Gry, Kampania, Liga i Profil.
+2. World model — katalog REALMS: sześć regionów, pozycje w widoku mapy, przypisane portale i progi odblokowania.
+3. Game catalog — katalog GAMES: 12 autorskich wyzwań tematycznych, każde z własnym opisem, pytaniem i zestawem odpowiedzi.
+4. Campaign — katalog MISSIONS: 12 rozdziałów przypisanych po kolei do wyzwań.
+5. Local league — 2–6 uczestników, pięć pytań na osobę, punktacja i tabela końcowa.
+6. Progression — ukończone rozdziały, XP, poziom, awatar, monety, gwiazdki i historia ligi.
+7. Persistence — localStorage pod kluczem kronikiPolkiSave; wartości domyślne uzupełniają brakujące pola starych zapisów.
+8. Offline shell — manifest.webmanifest, icon.svg, sw.js, CSS i skrypty zapisane w cache Service Workera.
 
 ## Przepływ eksploracji
-`Start → Świat → Portal regionu → Widok regionu → Minigra → Wynik → aktualizacja XP i profilu`.
+
+Start → Świat → Portal regionu → Minigra → Wynik → aktualizacja XP i profilu.
 
 ## Regiony i progi
 
@@ -22,13 +26,20 @@
 | Arena Żywiołów | 6 | Wielki Dzwonek, Kamienne Łącza, Kolorowy Pojedynek |
 | Wieża Mistrzów | 9 | Wieża Ciszy, Kuźnia Słów |
 
-## Ograniczenia
-- Mapa jest widokiem CSS 2.5D, nie renderowaną sceną WebGL.
-- Profil i wyniki są lokalne; nie ma backendu ani synchronizacji.
-- Liga działa lokalnie jako pass-and-play.
-- Wyzwanie dnia jest wyznaczane z daty urządzenia i nie używa serwera.
+## Model ligi lokalnej
+
+Każdy uczestnik przechodzi pięć pytań. Serwer nie jest używany; stan turnieju i wyniki istnieją w pamięci sesji przeglądarki, a ukończony wynik trafia do lokalnej historii. To tryb pass-and-play, nie multiplayer sieciowy.
+
+## Ograniczenia wydania 3.0
+
+- Mapa jest widokiem CSS 2.5D, nie sceną WebGL/Three.js.
+- Minigry są krótkimi wyzwaniami tematycznymi, a nie pełną implementacją wszystkich zasad fizycznych gier z półki.
+- Profil, postęp i wyniki są lokalne; nie ma backendu ani synchronizacji online.
+- Liga działa lokalnie na jednym urządzeniu.
+- PWA cache'uje pliki aplikacji po pierwszym pobraniu.
 
 ## Reguły dalszej ewolucji
+
 - Logika gry powinna pozostać niezależna od dostawcy zapisu.
 - Backend musi walidować wyniki i nagrody; nie ufać liczbom przesłanym przez klienta.
 - Funkcje online muszą mieć jawne stany offline/niedostępności.
