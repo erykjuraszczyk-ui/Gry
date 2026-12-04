@@ -1,6 +1,16 @@
-# Kroniki Półki 3.4 — Multiplayer Living World
+# Kroniki Półki 3.5 — Persistent World
 
 Mobilna gra PWA z eksploracją proceduralnego świata 3D, bohaterem trzecioosobowym, artefaktami, kampanią i pokojami multiplayer.
+
+## Nowości 3.5
+
+- Trwały zapis pokoi i profili graczy w lokalnym magazynie JSON.
+- Przywracanie kodów pokoi, identyfikatorów graczy i sesji po restarcie serwera.
+- Bezpieczne przechowywanie wyłącznie skrótów tokenów sesyjnych.
+- Przywracanie pozycji awatarów 3D i migawki świata po ponownym połączeniu.
+- Atomowy zapis przez plik tymczasowy i zmianę nazwy, z uprawnieniami pliku ograniczonymi do właściciela.
+- Kontrola stanu trwałego magazynu w endpointzie `/health`.
+- Konfigurowalna ścieżka danych przez `GAME_DATA_FILE`.
 
 ## Nowości 3.4
 
@@ -55,7 +65,7 @@ Każda wyspa zawiera jeden kryształ pamięci. Zbieranie jest zapisywane lokalni
 
 ## Multiplayer
 
-Wersja 3.3 zachowuje pokoje pytań i odpowiedzi z 3.1/3.2. Pozycje awatarów są synchronizowane w obrębie pokoju. Serwer nadal przechowuje pokoje w pamięci RAM; po restarcie serwera sesje znikają. Nie ma jeszcze kont, trwałego świata ani globalnego matchmakingu.
+Wersja 3.3 zachowuje pokoje pytań i odpowiedzi z 3.1/3.2. Pozycje awatarów są synchronizowane w obrębie pokoju. Pokoje, identyfikatory graczy, skróty tokenów i ostatnie pozycje świata są odtwarzane z magazynu JSON po restarcie serwera. Nie ma jeszcze rejestracji kont, zewnętrznej bazy danych ani globalnego matchmakingu.
 
 ## Testy
 
@@ -64,6 +74,6 @@ Wersja 3.3 zachowuje pokoje pytań i odpowiedzi z 3.1/3.2. Pozycje awatarów są
 ## Ograniczenia
 
 - Model bohatera jest proceduralny i stylizowany, bez zewnętrznych animacji szkieletowych.
-- Ruch i skok są lokalne; nie ma jeszcze synchronizacji pozycji innych graczy.
+- Ruch i skok są lokalne; pozycje awatarów innych graczy są synchronizowane przez serwer pokoju.
 - Fizyka jest uproszczona, oparta na obszarach wysp i korytarzach mostów, bez pełnego silnika fizycznego.
 - Nie wykonano jeszcze pomiarów FPS na fizycznym REDMAGIC 7.

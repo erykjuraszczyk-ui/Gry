@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.5.0 — Persistent World
+- Dodano atomowy, lokalny magazyn JSON pokoi i profili graczy.
+- Przywracanie sesji za pomocą skrótów tokenów po restarcie procesu.
+- Trwały zapis pozycji świata z ograniczeniem częstotliwości zapisu przy ruchu.
+- Dodano walidację danych magazynu, limit rozmiaru i raport stanu w `/health`.
+- Dodano test integracyjny restartu serwera i wznowienia sesji z pozycją awatara.
+
+
 ## 3.4.0 — Multiplayer Living World
 - Dodano protokół world.enter / world.move / world.leave dla przestrzeni 3D.
 - Dodano migawki graczy i komunikaty join/move/left ograniczone do pokoju.
