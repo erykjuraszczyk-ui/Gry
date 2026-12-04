@@ -127,7 +127,13 @@ export function createExplorer({ THREE: THREERef = THREE, built, camera, control
   let velocityY = 0;
   let grounded = true;
   let jumpQueued = false;
-  let lastArtifactCount = 0;
+  let lastArtifactCount = api.artifactCount();
+  for (const artifact of artifacts) {
+    if (api.hasArtifact(artifact.id)) {
+      artifact.collected = true;
+      artifact.group.visible = false;
+    }
+  }
   let lastPortal = null;
   let destroyed = false;
   let joystickPointer = null;
@@ -233,7 +239,7 @@ export function createExplorer({ THREE: THREERef = THREE, built, camera, control
       const direction = new THREERef.Vector3(strafe, 0, -forward).normalize();
       const cameraForward = new THREERef.Vector3();
       camera.getWorldDirection(cameraForward);
-      const yaw = Math.atan2(cameraForward.x, cameraForward.z);
+      const yaw = Math.atan2(cameraForward.x, -cameraForward.z);
       const rotated = new THREERef.Vector3(
         direction.x * Math.cos(yaw) - direction.z * Math.sin(yaw),
         0,
