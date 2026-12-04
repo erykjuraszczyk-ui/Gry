@@ -155,6 +155,17 @@ function addBridge(THREE, world, from, to, unlocked) {
     metalness: 0.28
   });
   addMesh(THREE, world, geometry, material);
+  const dx = end.x - start.x;
+  const dz = end.z - start.z;
+  const length = Math.hypot(dx, dz);
+  const walkway = addMesh(
+    THREE,
+    world,
+    new THREE.BoxGeometry(length, 0.14, 1.05),
+    createMaterial(THREE, unlocked ? 0x71899a : 0x465564, { roughness: 0.82 }),
+    [(start.x + end.x) / 2, 0.58, (start.z + end.z) / 2]
+  );
+  walkway.rotation.y = -Math.atan2(dz, dx);
 }
 
 function addStars(THREE, scene) {
