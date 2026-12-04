@@ -23,9 +23,9 @@ const REALMS=[
 ];
 const MISSIONS=['Przebudzenie Atlasu','Zaginiony Most','Dzwon Strażnika','Komnata Kształtów','Kamienne Wrota','Kolorowy Szyfr','Biblioteka Słów','Targowisko','Ogród Północy','Obraz Pamięci','Sala Opowieści','Wieża Finałowa'];
 const AVATARS=['🧭','🦊','🐉','🦉','🐻','🦄'];
-const DEFAULT={name:'Gracz',avatar:'🧭',xp:0,coins:30,stars:0,completed:[],history:[],players:['Gracz 1','Gracz 2'],leagueScore:[]};
+const DEFAULT={name:'Gracz',avatar:'🧭',xp:0,coins:30,stars:0,completed:[],history:[],players:['Gracz 1','Gracz 2'],leagueScore:[],artifacts:[]};
 let profile=load(),screen='home',activeGame=null,tournament=null,toastTimer;
-function load(){try{let p=Object.assign({},DEFAULT,JSON.parse(localStorage.getItem('kronikiPolkiSave')||'{}'));p.name=String(p.name||DEFAULT.name).slice(0,24);p.avatar=AVATARS.includes(p.avatar)?p.avatar:DEFAULT.avatar;p.xp=Math.max(0,Number(p.xp)||0);p.coins=Math.max(0,Number(p.coins)||0);p.stars=Math.max(0,Number(p.stars)||0);p.completed=Array.isArray(p.completed)?[...new Set(p.completed.filter(n=>Number.isInteger(n)&&n>=0&&n<12))].sort((a,b)=>a-b):[];p.history=Array.isArray(p.history)?p.history.slice(-20):[];p.players=Array.isArray(p.players)?p.players.map(n=>String(n).slice(0,24)).slice(0,6):[...DEFAULT.players];return p}catch(e){return {...DEFAULT}}}
+function load(){try{let p=Object.assign({},DEFAULT,JSON.parse(localStorage.getItem('kronikiPolkiSave')||'{}'));p.name=String(p.name||DEFAULT.name).slice(0,24);p.avatar=AVATARS.includes(p.avatar)?p.avatar:DEFAULT.avatar;p.xp=Math.max(0,Number(p.xp)||0);p.coins=Math.max(0,Number(p.coins)||0);p.stars=Math.max(0,Number(p.stars)||0);p.completed=Array.isArray(p.completed)?[...new Set(p.completed.filter(n=>Number.isInteger(n)&&n>=0&&n<12))].sort((a,b)=>a-b):[];p.history=Array.isArray(p.history)?p.history.slice(-20):[];p.players=Array.isArray(p.players)?p.players.map(n=>String(n).slice(0,24)).slice(0,6):[...DEFAULT.players];p.artifacts=Array.isArray(p.artifacts)?[...new Set(p.artifacts.filter(id=>typeof id==='string'&&/^memory-[a-z]+$/.test(id)))].slice(0,6):[];return p}catch(e){return {...DEFAULT}}}
 function save(){try{localStorage.setItem('kronikiPolkiSave',JSON.stringify(profile))}catch(e){notify('Nie udało się zapisać danych w tej przeglądarce.')}}
 function notify(msg){let n=document.createElement('div');n.className='toast';n.textContent=msg;document.body.appendChild(n);clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.remove(),1800)}
 function level(){return 1+Math.floor(profile.xp/300)}
@@ -99,6 +99,17 @@ if (typeof window !== 'undefined') {
       const realm = REALMS.find(item => item.id === id);
       return Boolean(realm && unlocked(realm));
     },
-    openRealm: id => openRealm(id)
+    openRealm: id => openRealm(id),
+    hasArtifact: id => profile.artifacts.includes(id),
+    collectArtifact: id => {
+      if (typeof id !== 'string' || !/^memory-[a-z]+$/.test(id) || profile.artifacts.includes(id)) return false;
+      profile.artifacts.push(id);
+      profile.coins += 10;
+      profile.xp += 15;
+      save();
+      notify('Kryształ pamięci zebrany: +10 monet, +15 XP');
+      return true;
+    },
+    artifactCount: () => profile.artifacts.length
   });
 }
