@@ -178,7 +178,13 @@ function createAuthService(options = {}) {
       createdAt: now,
       expiresAt: now + SESSION_TTL_MS
     });
-    if (saveImmediately) persistOrThrow();
+    if (saveImmediately) {
+      try { persistOrThrow(); }
+      catch (error) {
+        sessions.delete(digest(token));
+        throw error;
+      }
+    }
     return { token, user: publicAccount(account), expiresAt: now + SESSION_TTL_MS };
   }
 
@@ -256,9 +262,15 @@ function createAuthService(options = {}) {
 
   function logout(token) {
     if (typeof token !== 'string' || token.length < 32 || token.length > 128) return false;
-    const removed = sessions.delete(digest(token));
-    if (removed) persistOrThrow();
-    return removed;
+    const tokenHash = digest(token);
+    const existing = sessions.get(tokenHash);
+    if (!existing) return false;
+    sessions.delete(tokenHash);
+    if (!persist()) {
+      sessions.set(tokenHash, existing);
+      throw authError(503, 'storage_unavailable', 'Nie można bezpiecznie zapisać wylogowania.');
+    }
+    return true;
   }
 
   return {
