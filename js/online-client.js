@@ -20,9 +20,18 @@ function onlineWorldEmit(message) {
   }
 }
 window.KronikiOnlineWorld = {
-  enter(x = 0, z = 0, yaw = 0) { return onlineSend({ type: 'world.enter', x, z, yaw }); },
-  move(x, z, yaw) { return onlineSend({ type: 'world.move', x, z, yaw }); },
-  leave() { return onlineSend({ type: 'world.leave' }); },
+  enter(x = 0, z = 0, yaw = 0) {
+    if (!onlineState.room || !onlineState.ws || onlineState.ws.readyState !== WebSocket.OPEN) return false;
+    return onlineSend({ type: 'world.enter', x, z, yaw });
+  },
+  move(x, z, yaw) {
+    if (!onlineState.room || !onlineState.ws || onlineState.ws.readyState !== WebSocket.OPEN) return false;
+    return onlineSend({ type: 'world.move', x, z, yaw });
+  },
+  leave() {
+    if (!onlineState.room || !onlineState.ws || onlineState.ws.readyState !== WebSocket.OPEN) return false;
+    return onlineSend({ type: 'world.leave' });
+  },
   subscribe(listener) {
     if (typeof listener !== 'function') return () => {};
     onlineWorldListeners.add(listener);
