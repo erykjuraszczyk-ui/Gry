@@ -1,0 +1,1 @@
+{"name":"kroniki-polki","version":"3.0.0","private":true,"description":"Kroniki Półki 3.0 — Świat Gier","scripts":{"test":"node tests/smoke.cjs"}}
