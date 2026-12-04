@@ -218,7 +218,6 @@ function createGameServer(options = {}) {
         activeRooms: [...rooms.values()].filter(room => room.status === 'playing').length,
         persistence: storePath ? (storeError ? 'degraded' : 'enabled') : 'disabled',
         identity: authService.storageStatus,
-        accounts: authService.accountCount
       });
     }
     if (req.method === 'GET' && pathname === '/api/auth/me') {
