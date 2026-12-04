@@ -401,6 +401,18 @@ test('account identity registers, authenticates, survives restart and links mult
   const invalidSession = await invalidPeer.next('server.error');
   assert.equal(invalidSession.code, 'account_session_invalid');
 
+  const guestProfile = await Peer.connect(url);
+  peers.push(guestProfile);
+  guestProfile.send({ type: 'room.create', name: 'Gość przed logowaniem' });
+  await guestProfile.next('session');
+  const guestRoom = await guestProfile.next('room.state');
+  assert.equal(guestRoom.players[0].registered, false);
+  guestProfile.send({ type: 'player.account.link', accountToken: registered.token });
+  const linkedState = await guestProfile.next('room.state', state => state.players[0].registered === true);
+  assert.equal(linkedState.players[0].name, 'Odkrywca Konto');
+  const linkedEvent = await guestProfile.next('identity.linked');
+  assert.equal(linkedEvent.user.id, registered.user.id);
+
   await app.close();
   app = null;
   restarted = createGameServer({
