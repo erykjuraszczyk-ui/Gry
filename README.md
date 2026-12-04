@@ -1,6 +1,15 @@
-# Kroniki Półki 3.3 — Living World
+# Kroniki Półki 3.4 — Multiplayer Living World
 
 Mobilna gra PWA z eksploracją proceduralnego świata 3D, bohaterem trzecioosobowym, artefaktami, kampanią i pokojami multiplayer.
+
+## Nowości 3.4
+
+- Synchronizacja pozycji awatarów 3D przez WebSocket w obrębie jednego pokoju.
+- Zdalne awatary aktualizowane płynnie po stronie klienta.
+- Migawka obecnych graczy po wejściu do świata 3D.
+- Walidacja współrzędnych, ograniczenie prędkości i limit częstotliwości aktualizacji po stronie serwera.
+- Komunikaty wejścia, ruchu i wyjścia z przestrzeni 3D.
+- Zachowane pokoje quizowe, wznowienie sesji i lokalny zapis profilu.
 
 ## Nowości 3.3
 
@@ -46,7 +55,7 @@ Każda wyspa zawiera jeden kryształ pamięci. Zbieranie jest zapisywane lokalni
 
 ## Multiplayer
 
-Wersja 3.3 zachowuje pokoje pytań i odpowiedzi z 3.1/3.2. Synchronizacja pozycji awatarów między klientami nie jest jeszcze aktywna; jest to osobny zakres kolejnej iteracji.
+Wersja 3.3 zachowuje pokoje pytań i odpowiedzi z 3.1/3.2. Pozycje awatarów są synchronizowane w obrębie pokoju. Serwer nadal przechowuje pokoje w pamięci RAM; po restarcie serwera sesje znikają. Nie ma jeszcze kont, trwałego świata ani globalnego matchmakingu.
 
 ## Testy
 
