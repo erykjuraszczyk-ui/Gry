@@ -1,40 +1,38 @@
 # Kroniki Półki 3.0 — Świat Gier
 
-Mobilna, autorska gra PWA inspirowana rodzinnymi mechanikami i tytułami widocznymi na fotografii półki z grami. Wersja 3.0 rozszerza bazę 2.0 o interaktywny świat izometryczny 2.5D, sześć krain, portale do minigier, awatar podróżnika i system XP.
+Autorska, mobilna gra PWA inspirowana rodzinnymi mechanikami i tytułami widocznymi na fotografii półki z grami.
 
-## Funkcje
+## Funkcje wersji 3.0
 
-- 12 autorskich minigier oraz 12 rozdziałów kampanii.
-- Sześć regionów: Biblioteka Centralna, Szmaragdowa Dolina, Kolejowe Rubieże, Świątynia Kształtów, Arena Żywiołów i Wieża Mistrzów.
-- Portale do minigier i progresywne odblokowywanie krain.
-- Sześć awatarów podróżnika, XP, poziomy i lokalne wyzwanie dnia.
-- Liga Lokalna dla 2–6 osób na jednym urządzeniu (pass-and-play).
-- PWA, Service Worker i lokalny zapis w `localStorage`.
-- Zachowany klucz zapisu `kronikiPolkiSave` — poprzedni postęp jest migrowany przez uzupełnienie brakujących pól.
+- Interaktywna mapa 2.5D z sześcioma krainami i odblokowywanymi portalami.
+- 12 tematycznych minigier-wyzwań oraz kampania z 12 rozdziałami.
+- Profil podróżnika, sześć awatarów, XP, poziomy, monety i gwiazdki.
+- Liga Lokalna dla 2–6 graczy: 5 pytań na osobę, punktacja, tabela końcowa i historia turniejów.
+- Responsywny interfejs dotykowy, manifest PWA, Service Worker i lokalny zapis.
 
-## Zakres techniczny
+Minigry w tej wersji repozytoryjnej są krótkimi, autorskimi wyzwaniami tematycznymi. Każda ma osobny kontekst i zestaw odpowiedzi; nie odtwarza pełnych komercyjnych zasad ani plansz oryginałów.
 
-Mapa jest widokiem izometrycznym 2.5D zrealizowanym w HTML/CSS. To nie jest jeszcze pełna scena WebGL/Three.js ani silnik Unreal Engine. Liga pozostaje lokalna; multiplayer internetowy z serwerem i synchronizacją jest zaplanowany na etap 3.1.
+## Struktura
 
-## Uruchomienie
+- `index.html` — punkt wejścia aplikacji.
+- `css/app.css` — interfejs responsywny.
+- `js/app-core.js` — katalog gier, regionów, kampania i zapis.
+- `js/app-systems.js` — liga, profil, renderowanie i nawigacja.
+- `manifest.webmanifest`, `sw.js`, `icon.svg` — PWA i offline shell.
+- `tests/smoke.cjs` — test uruchomienia, katalogu świata, nagrody kampanii i ligi.
 
-W katalogu repozytorium uruchom:
+## Uruchomienie lokalne
 
-```bash
-python3 -m http.server 8080
-```
-
-Otwórz `http://localhost:8080`. Do instalacji PWA na Androidzie potrzebny jest hosting HTTPS albo localhost.
+Uruchom `python3 -m http.server 8080` w katalogu repozytorium i otwórz `http://localhost:8080`. Instalacja PWA na Androidzie wymaga HTTPS albo localhost.
 
 ## Testy
 
-```bash
-node tests/multiplayer-smoke.cjs
-node tests/world-smoke.cjs
-```
+Uruchom `node tests/smoke.cjs` lub `npm test`.
 
-## Prywatność
+## Ograniczenia i kolejne etapy
 
-Profil, postęp, XP i wyniki pozostają w pamięci lokalnej przeglądarki. Aplikacja nie wysyła ich do serwera.
+Mapa jest widokiem CSS 2.5D, nie sceną WebGL/Three.js ani projektem Unreal Engine. Liga jest lokalna na jednym urządzeniu (pass-and-play). Multiplayer internetowy z pokojami, kontami i synchronizacją jest opisany w `docs/ONLINE_MULTIPLAYER_3_1.md`; nie jest jeszcze wdrożony.
 
-Minigry są własnymi implementacjami ogólnych mechanik. Projekt nie kopiuje komercyjnych plansz, instrukcji ani grafik.
+Profil, postęp i wyniki są przechowywane w `localStorage`. Aplikacja nie wysyła ich do serwera. Klucz zapisu `kronikiPolkiSave` zachowuje zgodność z wcześniejszym zapisem przez uzupełnianie brakujących pól wartościami domyślnymi.
+
+Projekt wykorzystuje własne nazwy, teksty i oprawę; nie kopiuje grafik, plansz ani instrukcji komercyjnych gier.
