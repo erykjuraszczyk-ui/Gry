@@ -390,10 +390,16 @@ test('account identity registers, authenticates, survives restart and links mult
     name: 'Nazwa nieautorytatywna',
     accountToken: registered.token
   });
-  await player.next('session');
+  const playerSession = await player.next('session');
   const roomState = await player.next('room.state');
   assert.equal(roomState.players[0].name, 'Odkrywca Konto');
   assert.equal(roomState.players[0].registered, true);
+
+  const duplicateJoin = await Peer.connect(url);
+  peers.push(duplicateJoin);
+  duplicateJoin.send({ type: 'room.join', roomCode: playerSession.roomCode, name: 'Druga kopia', accountToken: registered.token });
+  const duplicateAccount = await duplicateJoin.next('server.error');
+  assert.equal(duplicateAccount.code, 'account_already_in_room');
 
   const invalidPeer = await Peer.connect(url);
   peers.push(invalidPeer);
