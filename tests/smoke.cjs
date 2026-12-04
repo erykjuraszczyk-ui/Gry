@@ -3,8 +3,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const base = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(base, 'index.html'), 'utf8');
-const scripts = [...html.matchAll(/<script\\b([^>]*)src="([^"]+)"/g)]
-  .filter(match => !/\\btype="module"/.test(match[1]))
+const scripts = [...html.matchAll(/<script\b([^>]*)src="([^"]+)"/g)]
+  .filter(match => !/\btype="module"/.test(match[1]))
   .map(match => fs.readFileSync(path.join(base, match[2]), 'utf8'));
 if (scripts.length !== 3) throw new Error('Expected three classic application scripts');
 if (!html.includes('three@0.187.0') || !html.includes('type="module" src="js/world-3d.mjs"')) {
