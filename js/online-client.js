@@ -13,6 +13,31 @@ let onlineState = {
 };
 
 const ONLINE_SESSION_KEY = 'kronikiPolkiOnlineSession';
+const onlineWorldListeners = new Set();
+function onlineWorldEmit(message) {
+  for (const listener of onlineWorldListeners) {
+    try { listener(message); } catch (error) { console.error('World listener failed', error); }
+  }
+}
+window.KronikiOnlineWorld = {
+  enter(x = 0, z = 0, yaw = 0) {
+    if (!onlineState.room || !onlineState.ws || onlineState.ws.readyState !== WebSocket.OPEN) return false;
+    return onlineSend({ type: 'world.enter', x, z, yaw });
+  },
+  move(x, z, yaw) {
+    if (!onlineState.room || !onlineState.ws || onlineState.ws.readyState !== WebSocket.OPEN) return false;
+    return onlineSend({ type: 'world.move', x, z, yaw });
+  },
+  leave() {
+    if (!onlineState.room || !onlineState.ws || onlineState.ws.readyState !== WebSocket.OPEN) return false;
+    return onlineSend({ type: 'world.leave' });
+  },
+  subscribe(listener) {
+    if (typeof listener !== 'function') return () => {};
+    onlineWorldListeners.add(listener);
+    return () => onlineWorldListeners.delete(listener);
+  }
+};
 
 function onlineDefaultUrl() {
   if (location.protocol === 'https:') return 'wss://' + (location.hostname || 'localhost') + '/ws';
@@ -104,6 +129,7 @@ function onlineConnect(action) {
   };
   ws.onclose = () => {
     if (onlineState.ws !== ws) return;
+    onlineWorldEmit({ type: 'world.reset' });
     onlineState.ws = null;
     onlineState.status = 'disconnected';
     if (!onlineState.error) onlineState.error = 'Połączenie zostało zamknięte. Możesz spróbować ponownie.';
@@ -133,7 +159,14 @@ function onlineHandleMessage(message) {
       onlineState.room = message;
       onlineState.status = 'connected';
       onlineState.error = '';
+      if (window.KronikiWorld3D && typeof window.KronikiWorld3D.joinOnline === 'function') window.KronikiWorld3D.joinOnline();
       break;
+    case 'world.snapshot':
+    case 'world.player.join':
+    case 'world.player.move':
+    case 'world.player.left':
+      onlineWorldEmit(message);
+      return;
     case 'round.question':
       onlineState.question = message;
       onlineState.result = null;

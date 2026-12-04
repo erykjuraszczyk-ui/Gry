@@ -187,3 +187,60 @@ test('server rejects unknown rooms and refuses non-host match starts', async t =
   const denied = await guest.next('server.error');
   assert.equal(denied.code, 'host_only');
 });
+
+
+test('3D world positions synchronize only inside a room and reject invalid movement', async t => {
+  const app = createGameServer({ host: '127.0.0.1', cleanupIntervalMs: 0, allowedOrigins: [] });
+  await app.listen(0, '127.0.0.1');
+  const url = 'ws://127.0.0.1:' + app.server.address().port + '/ws';
+  const peers = [];
+  t.after(async () => {
+    await Promise.all(peers.map(peer => peer.close().catch(() => {})));
+    await app.close();
+  });
+
+  const host = await Peer.connect(url);
+  peers.push(host);
+  host.send({ type: 'room.create', name: 'Odkrywca' });
+  const hostSession = await host.next('session');
+  await host.next('room.state');
+
+  const guest = await Peer.connect(url);
+  peers.push(guest);
+  guest.send({ type: 'room.join', roomCode: hostSession.roomCode, name: 'Towarzysz' });
+  const guestSession = await guest.next('session');
+  await guest.next('room.state');
+  await host.next('room.state', state => state.players.length === 2);
+
+  host.send({ type: 'world.enter', x: 0, z: 0, yaw: 0 });
+  await host.next('world.snapshot');
+  guest.send({ type: 'world.enter', x: 1, z: 0, yaw: 0 });
+  const guestSnapshot = await guest.next('world.snapshot');
+  assert.equal(guestSnapshot.players.length, 1);
+  assert.equal(guestSnapshot.players[0].id, hostSession.playerId);
+  await host.next('world.player.join', message => message.player.id === guestSession.playerId);
+
+  await new Promise(resolve => setTimeout(resolve, 90));
+  guest.send({ type: 'world.move', x: 1.4, z: 0, yaw: 0.2 });
+  const moved = await host.next('world.player.move', message => message.player.id === guestSession.playerId);
+  assert.equal(moved.player.x, 1.4);
+  assert.equal(moved.player.yaw, 0.2);
+
+  await new Promise(resolve => setTimeout(resolve, 90));
+  guest.send({ type: 'world.move', x: 18, z: 18, yaw: 0 });
+  const rejected = await guest.next('server.error', message => message.code === 'world_speed_limit');
+  assert.equal(rejected.code, 'world_speed_limit');
+
+  const outsider = await Peer.connect(url);
+  peers.push(outsider);
+  outsider.send({ type: 'room.create', name: 'Inny pokój' });
+  await outsider.next('session');
+  await outsider.next('room.state');
+  outsider.send({ type: 'world.enter', x: 0, z: 0, yaw: 0 });
+  await outsider.next('world.snapshot');
+
+  await new Promise(resolve => setTimeout(resolve, 90));
+  guest.send({ type: 'world.move', x: 1.8, z: 0, yaw: 0.3 });
+  await host.next('world.player.move', message => message.player.id === guestSession.playerId);
+  await assert.rejects(outsider.next('world.player.move', () => true, 250));
+});

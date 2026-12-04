@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.4.0 — Multiplayer Living World
+- Dodano protokół world.enter / world.move / world.leave dla przestrzeni 3D.
+- Dodano migawki graczy i komunikaty join/move/left ograniczone do pokoju.
+- Dodano serwerową walidację pozycji, limit prędkości i ograniczenie częstotliwości aktualizacji.
+- Dodano zdalne awatary 3D z interpolacją ruchu.
+- Dodano testy integracyjne synchronizacji i izolacji pokoju.
+- Zachowano quizowy multiplayer, reconnect i lokalną progresję.
+
+
+
 ## 3.3.0 — Living World
 - Dodano sterowalnego bohatera 3D i kamerę trzecioosobową.
 - Dodano joystick dotykowy, WASD, strzałki, skok i akcję interakcji.

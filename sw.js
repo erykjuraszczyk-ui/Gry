@@ -1,4 +1,4 @@
-const CACHE='kroniki-polki-v3-3-shell';
+const CACHE='kroniki-polki-v3-4-shell';
 const FILES=['./','./index.html','./manifest.webmanifest','./icon.svg','./css/app.css','./js/app-core.js','./js/app-systems.js','./js/online-client.js','./js/world-3d.mjs','./js/world-player.mjs'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)));self.skipWaiting()});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)))));self.clients.claim()});

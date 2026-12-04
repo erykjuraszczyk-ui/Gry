@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createExplorer } from './world-player.mjs';
+import { createExplorer, createPlayerCharacter } from './world-player.mjs';
 
 export const WORLD_LAYOUT = Object.freeze([
   Object.freeze({ id: 'nexus', name: 'Biblioteka Centralna', icon: '🏛️', x: 0, z: 0, color: '#f1c36d', unlock: 0 }),
@@ -279,7 +279,52 @@ function bootWorld() {
   controls.maxPolarAngle = 1.48;
   controls.update();
 
-  const explorer = createExplorer({ THREE, built, camera, controls, renderer, mount, api, onStatus: showRealmStatus });
+  const remotePlayers = new Map();
+  let onlineWorldJoined = false;
+  function upsertRemotePlayer(data) {
+    if (!data || typeof data.id !== 'string' || !Number.isFinite(data.x) || !Number.isFinite(data.z) || !Number.isFinite(data.yaw)) return;
+    let entry = remotePlayers.get(data.id);
+    if (!entry) {
+      const avatar = createPlayerCharacter(THREE);
+      avatar.scale.setScalar(0.88);
+      avatar.position.set(data.x, 0.72, data.z);
+      built.scene.add(avatar);
+      entry = { avatar, target: new THREE.Vector3(data.x, 0.72, data.z), yaw: data.yaw };
+      remotePlayers.set(data.id, entry);
+    }
+    entry.target.set(data.x, 0.72, data.z);
+    entry.yaw = data.yaw;
+  }
+  function removeRemotePlayer(id) {
+    const entry = remotePlayers.get(id);
+    if (!entry) return;
+    built.scene.remove(entry.avatar);
+    entry.avatar.traverse(object => {
+      if (object.geometry) object.geometry.dispose();
+      if (object.material) {
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.forEach(material => material.dispose());
+      }
+    });
+    remotePlayers.delete(id);
+  }
+  const unsubscribeOnline = window.KronikiOnlineWorld?.subscribe(message => {
+    if (message.type === 'world.snapshot') {
+      for (const id of remotePlayers.keys()) removeRemotePlayer(id);
+      for (const player of (Array.isArray(message.players) ? message.players : [])) upsertRemotePlayer(player);
+    } else if (message.type === 'world.player.join' || message.type === 'world.player.move') {
+      upsertRemotePlayer(message.player);
+    } else if (message.type === 'world.player.left') {
+      removeRemotePlayer(message.playerId);
+    } else if (message.type === 'world.reset') {
+      onlineWorldJoined = false;
+      for (const id of remotePlayers.keys()) removeRemotePlayer(id);
+    }
+  });
+  const explorer = createExplorer({
+    THREE, built, camera, controls, renderer, mount, api, onStatus: showRealmStatus,
+    onPosition: (x, z, yaw) => window.KronikiOnlineWorld?.move(x, z, yaw)
+  });
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -345,6 +390,10 @@ function bootWorld() {
     const delta = Math.min(clock.getDelta(), 0.05);
     const elapsed = clock.elapsedTime;
     explorer.update(delta, elapsed);
+    for (const entry of remotePlayers.values()) {
+      entry.avatar.position.lerp(entry.target, 1 - Math.exp(-12 * delta));
+      entry.avatar.rotation.y = entry.yaw;
+    }
     for (const island of built.islands) {
       island.group.position.y = 0.22 + Math.sin(elapsed * 0.62 + island.group.userData.floatOffset) * 0.14;
       for (const portal of island.portals) {
@@ -364,7 +413,12 @@ function bootWorld() {
     controls.update();
   }
 
-  window.KronikiWorld3D = { resetView };
+  function joinOnline() {
+    if (onlineWorldJoined) return;
+    const sent = window.KronikiOnlineWorld?.enter(explorer.player.position.x, explorer.player.position.z, explorer.player.rotation.y);
+    onlineWorldJoined = Boolean(sent);
+  }
+  window.KronikiWorld3D = { resetView, joinOnline };
 
   function dispose() {
     if (disposed) return;
@@ -374,6 +428,9 @@ function bootWorld() {
     else window.removeEventListener('resize', resize);
     renderer.domElement.removeEventListener('pointerdown', onPointerDown);
     renderer.domElement.removeEventListener('pointerup', onPointerUp);
+    window.KronikiOnlineWorld?.leave();
+    if (typeof unsubscribeOnline === 'function') unsubscribeOnline();
+    for (const id of remotePlayers.keys()) removeRemotePlayer(id);
     explorer.dispose();
     controls.dispose();
     built.scene.traverse(object => {
