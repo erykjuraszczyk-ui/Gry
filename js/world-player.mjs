@@ -118,7 +118,7 @@ function makeArtifacts(THREERef, world, islands) {
   return artifacts;
 }
 
-export function createExplorer({ THREE: THREERef = THREE, built, camera, controls, renderer, mount, api, onStatus }) {
+export function createExplorer({ THREE: THREERef = THREE, built, camera, controls, renderer, mount, api, onStatus, onPosition }) {
   const player = createPlayerCharacter(THREERef);
   built.scene.add(player);
   const artifacts = makeArtifacts(THREERef, built.world, built.islands);
@@ -137,6 +137,7 @@ export function createExplorer({ THREE: THREERef = THREE, built, camera, control
   let lastPortal = null;
   let destroyed = false;
   let joystickPointer = null;
+  let networkElapsed = 0;
 
   const overlay = document.createElement('div');
   overlay.className = 'explorer-controls';
@@ -309,6 +310,12 @@ export function createExplorer({ THREE: THREERef = THREE, built, camera, control
       hint.textContent = realm && realm.unlocked ? 'Dotknij AKCJA lub naciśnij E, aby wejść.' : 'Portal zablokowany — ukończ rozdziały kampanii.';
     } else {
       hint.textContent = 'WASD / joystick • skok • znajdź kryształy';
+    }
+
+    networkElapsed += delta;
+    if (onPosition && networkElapsed >= 0.1) {
+      networkElapsed = 0;
+      onPosition(player.position.x, player.position.z, player.rotation.y);
     }
 
     const target = new THREERef.Vector3(player.position.x, player.position.y + 1.0, player.position.z);
