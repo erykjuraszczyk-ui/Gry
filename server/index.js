@@ -251,6 +251,7 @@ function createGameServer(options = {}) {
         roundId: current.id,
         index: room.roundIndex,
         correctChoice,
+        correctAnswer: current.question.choices[correctChoice],
         explanation: current.question.explanation,
         answers: [...current.answers.entries()].map(([playerId, answer]) => ({
           playerId,
