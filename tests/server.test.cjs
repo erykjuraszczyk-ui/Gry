@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const WebSocket = require('ws');
 const { createGameServer, QUESTIONS } = require('../server');
 
@@ -243,4 +246,57 @@ test('3D world positions synchronize only inside a room and reject invalid movem
   guest.send({ type: 'world.move', x: 1.8, z: 0, yaw: 0.3 });
   await host.next('world.player.move', message => message.player.id === guestSession.playerId);
   await assert.rejects(outsider.next('world.player.move', () => true, 250));
+});
+
+
+test('persistent world restores room identity, resume tokens and avatar positions after restart', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kroniki-world-'));
+  const storePath = path.join(directory, 'state.json');
+  const app = createGameServer({ host: '127.0.0.1', cleanupIntervalMs: 0, allowedOrigins: [], storePath });
+  await app.listen(0, '127.0.0.1');
+  const url = 'ws://127.0.0.1:' + app.server.address().port + '/ws';
+  const peers = [];
+  let restored;
+  t.after(async () => {
+    await Promise.all(peers.map(peer => peer.close().catch(() => {})));
+    if (restored) await restored.close();
+    try { fs.rmSync(directory, { recursive: true, force: true }); } catch {}
+  });
+
+  const host = await Peer.connect(url);
+  peers.push(host);
+  host.send({ type: 'room.create', name: 'Strażnik' });
+  const hostSession = await host.next('session');
+  await host.next('room.state');
+
+  const guest = await Peer.connect(url);
+  peers.push(guest);
+  guest.send({ type: 'room.join', roomCode: hostSession.roomCode, name: 'Odkrywca' });
+  const guestSession = await guest.next('session');
+  await guest.next('room.state');
+  await host.next('room.state', state => state.players.length === 2);
+
+  host.send({ type: 'world.enter', x: -3.5, z: 2.25, yaw: 0.4 });
+  await host.next('world.snapshot');
+  guest.send({ type: 'world.enter', x: 4.25, z: -1.5, yaw: -0.3 });
+  await guest.next('world.snapshot');
+  await host.next('world.player.join', message => message.player.id === guestSession.playerId);
+
+  await app.close();
+  restored = createGameServer({ host: '127.0.0.1', cleanupIntervalMs: 0, allowedOrigins: [], storePath });
+  await restored.listen(0, '127.0.0.1');
+  const resumed = await Peer.connect('ws://127.0.0.1:' + restored.server.address().port + '/ws');
+  peers.push(resumed);
+  resumed.send({ type: 'room.resume', roomCode: guestSession.roomCode, token: guestSession.token });
+  const resumedSession = await resumed.next('session');
+  assert.equal(resumedSession.playerId, guestSession.playerId);
+  await resumed.next('room.state');
+  const snapshot = await resumed.next('world.snapshot');
+  assert.equal(snapshot.players.length, 1);
+  assert.equal(snapshot.players[0].id, hostSession.playerId);
+  assert.equal(snapshot.players[0].x, -3.5);
+  assert.equal(snapshot.players[0].z, 2.25);
+
+  const health = await fetch('http://127.0.0.1:' + restored.server.address().port + '/health').then(response => response.json());
+  assert.equal(health.persistence, 'enabled');
 });
