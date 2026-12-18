@@ -1,8 +1,8 @@
 {
   "name": "kroniki-polki",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "private": true,
-  "description": "Kroniki Półki 3.5 — Persistent World",
+  "description": "Kroniki Półki 3.6 — World Identity",
   "scripts": {
     "start": "node --env-file-if-exists=.env server/index.js",
     "test": "node tests/smoke.cjs && node --check js/world-3d.mjs && node --check js/world-player.mjs && node --test tests/world-3d.test.mjs tests/world-player.test.mjs tests/server.test.cjs"

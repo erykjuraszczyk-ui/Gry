@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.6.0 — World Identity
+- Dodano rejestrację, logowanie, weryfikację sesji i wylogowanie przez HTTP API.
+- Dodano haszowanie haseł scrypt z indywidualną solą oraz bezpieczne porównywanie skrótów.
+- Dodano losowe tokeny sesyjne; w magazynie zapisywane są wyłącznie ich skróty SHA-256.
+- Dodano osobny, atomowy magazyn kont z limitem rozmiaru i uprawnieniami pliku ograniczonymi do właściciela.
+- Dodano 30-dniowe sesje, limit prób logowania/rejestracji i walidację żądań JSON.
+- Dodano konta w pokojach multiplayer oraz łączenie istniejącego profilu gościa z kontem.
+- Zachowano możliwość gry jako gość i odtwarzanie starych zapisów świata bez pola accountId.
+- Dodano testy rejestracji, logowania, wylogowania, trwałości kont i łączenia profilu.
+
+
 ## 3.5.0 — Persistent World
 - Dodano atomowy, lokalny magazyn JSON pokoi i profili graczy.
 - Przywracanie sesji za pomocą skrótów tokenów po restarcie procesu.

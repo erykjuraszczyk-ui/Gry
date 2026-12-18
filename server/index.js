@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { WebSocket, WebSocketServer } = require('ws');
+const { createAuthService } = require('./auth');
 
 const QUESTIONS = Object.freeze([
   { id: 'shape-1', prompt: 'Który kształt ma cztery równe boki?', choices: ['Kwadrat', 'Trójkąt', 'Pięciokąt', 'Koło'], correctChoice: 0, explanation: 'Kwadrat ma cztery boki tej samej długości.' },
@@ -56,6 +57,11 @@ function json(res, status, body) {
 function createGameServer(options = {}) {
   const rooms = new Map();
   const storePath = options.storePath === null ? null : (options.storePath || process.env.GAME_DATA_FILE || path.join(process.cwd(), '.data', 'kroniki-polki.json'));
+  const authService = createAuthService({
+    storePath: options.authStorePath !== undefined
+      ? options.authStorePath
+      : (options.storePath === null ? null : undefined)
+  });
   let storeError = null;
   const allowedOrigins = new Set(
     (options.allowedOrigins ?? (process.env.ALLOWED_ORIGINS || '').split(','))
@@ -82,6 +88,7 @@ function createGameServer(options = {}) {
           players: [...room.players.values()].map(player => ({
             id: player.id,
             name: player.name,
+            accountId: player.accountId || null,
             tokenHash: player.tokenHash.toString('hex'),
             score: player.score,
             world: player.world ? { x: player.world.x, z: player.world.z, yaw: player.world.yaw } : null
@@ -129,6 +136,7 @@ function createGameServer(options = {}) {
         }
         players.set(item.id, {
           id: item.id, name: cleanName(item.name) || 'Gracz',
+          accountId: typeof item.accountId === 'string' ? item.accountId : null,
           tokenHash: Buffer.from(item.tokenHash, 'hex'),
           ready: false, score: Math.max(0, Math.min(1_000_000, Math.floor(item.score))),
           ws: null, world
@@ -148,21 +156,115 @@ function createGameServer(options = {}) {
 
   restoreRooms();
 
-  const server = http.createServer((req, res) => {
+  async function readJsonBody(req) {
+    const contentType = String(req.headers['content-type'] || '');
+    if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
+      const error = new Error('Wymagany jest Content-Type: application/json.');
+      error.status = 415;
+      error.code = 'unsupported_media_type';
+      throw error;
+    }
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of req) {
+      total += chunk.length;
+      if (total > 4096) {
+        const error = new Error('Żądanie przekracza limit 4 KB.');
+        error.status = 413;
+        error.code = 'payload_too_large';
+        throw error;
+      }
+      chunks.push(chunk);
+    }
+    try {
+      const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid');
+      return parsed;
+    } catch {
+      const error = new Error('Treść żądania musi być poprawnym obiektem JSON.');
+      error.status = 400;
+      error.code = 'invalid_json';
+      throw error;
+    }
+  }
+
+  function bearerToken(req) {
+    const value = String(req.headers.authorization || '');
+    const match = /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(value);
+    return match ? match[1] : '';
+  }
+
+  async function handleHttp(req, res) {
     const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+    const origin = req.headers.origin;
+    if (origin && !originAllowed(origin)) return json(res, 403, { error: 'origin_forbidden' });
+    if (origin) {
+      res.setHeader('access-control-allow-origin', origin);
+      res.setHeader('vary', 'Origin');
+      res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+      res.setHeader('access-control-allow-headers', 'Authorization, Content-Type');
+      res.setHeader('access-control-max-age', '600');
+    }
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { 'cache-control': 'no-store' });
+      res.end();
+      return;
+    }
     if (req.method === 'GET' && pathname === '/health') {
       return json(res, 200, {
         ok: true,
         service: 'kroniki-polki-online',
         rooms: rooms.size,
         activeRooms: [...rooms.values()].filter(room => room.status === 'playing').length,
-        persistence: storePath ? (storeError ? 'degraded' : 'enabled') : 'disabled'
+        persistence: storePath ? (storeError ? 'degraded' : 'enabled') : 'disabled',
+        identity: authService.storageStatus,
       });
     }
+    if (req.method === 'GET' && pathname === '/api/auth/me') {
+      const user = authService.authenticate(bearerToken(req));
+      if (!user) return json(res, 401, { error: 'unauthorized', message: 'Sesja konta jest nieaktywna.' });
+      return json(res, 200, { user });
+    }
+    if (req.method === 'POST' && (pathname === '/api/auth/register' || pathname === '/api/auth/login')) {
+      const body = await readJsonBody(req);
+      const ip = req.socket.remoteAddress || 'unknown';
+      const result = pathname.endsWith('/register')
+        ? await authService.register(body, ip)
+        : await authService.login(body, ip);
+      return json(res, pathname.endsWith('/register') ? 201 : 200, result);
+    }
+    if (req.method === 'POST' && pathname === '/api/auth/logout') {
+      const token = bearerToken(req);
+      if (!token || !authService.authenticate(token)) {
+        return json(res, 401, { error: 'unauthorized', message: 'Sesja konta jest nieaktywna.' });
+      }
+      authService.logout(token);
+      return json(res, 200, { ok: true });
+    }
     if (req.method === 'GET' && pathname === '/') {
-      return json(res, 200, { service: 'kroniki-polki-online', health: '/health', websocket: '/ws' });
+      return json(res, 200, {
+        service: 'kroniki-polki-online',
+        health: '/health',
+        websocket: '/ws',
+        identity: ['/api/auth/register', '/api/auth/login', '/api/auth/me', '/api/auth/logout']
+      });
     }
     return json(res, 404, { error: 'not_found' });
+  }
+
+  const server = http.createServer((req, res) => {
+    handleHttp(req, res).catch(error => {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      const status = Number.isInteger(error.status) ? error.status : 500;
+      if (status >= 500) process.stderr.write('HTTP handler failed: ' + error.message + '\\n');
+      json(res, status, {
+        error: error.code || 'internal_error',
+        message: status >= 500 ? 'Wystąpił błąd serwera.' : error.message
+      });
+    });
   });
 
   const wss = new WebSocketServer({
@@ -236,7 +338,8 @@ function createGameServer(options = {}) {
       name: player.name,
       ready: player.ready,
       connected: Boolean(player.ws && player.ws.readyState === WebSocket.OPEN),
-      score: player.score
+      score: player.score,
+      registered: Boolean(player.accountId)
     }));
     const canStart = room.status === 'lobby' &&
       players.length >= 2 &&
@@ -356,11 +459,12 @@ function createGameServer(options = {}) {
     if (typeof room.timer.unref === 'function') room.timer.unref();
   }
 
-  function createPlayer(room, name, isHost) {
+  function createPlayer(room, name, isHost, account = null) {
     const token = crypto.randomBytes(32).toString('base64url');
     const player = {
       id: crypto.randomUUID(),
-      name: name || 'Gracz',
+      name: (account && account.name) || name || 'Gracz',
+      accountId: account ? account.id : null,
       tokenHash: digest(token),
       ready: Boolean(isHost),
       score: 0,
@@ -394,6 +498,8 @@ function createGameServer(options = {}) {
   function handleCreate(ws, message) {
     if (ws.auth) return fail(ws, 'already_in_room', 'To połączenie jest już przypisane do pokoju.');
     if (rooms.size >= MAX_ROOMS) return fail(ws, 'rooms_full', 'Serwer ma obecnie zbyt wiele aktywnych pokoi.');
+    const account = message.accountToken ? authService.authenticate(message.accountToken) : null;
+    if (message.accountToken && !account) return fail(ws, 'account_session_invalid', 'Zaloguj się ponownie, aby użyć konta.');
     const code = makeCode(rooms);
     const room = {
       code,
@@ -407,7 +513,7 @@ function createGameServer(options = {}) {
       lastActivity: Date.now(),
       finishedAt: null
     };
-    const { player, token } = createPlayer(room, cleanName(message.name), true);
+    const { player, token } = createPlayer(room, cleanName(message.name), true, account);
     room.hostId = player.id;
     rooms.set(code, room);
     persistRooms();
@@ -420,9 +526,14 @@ function createGameServer(options = {}) {
     if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) return fail(ws, 'invalid_code', 'Kod pokoju musi mieć sześć znaków.');
     const room = rooms.get(code);
     if (!room) return fail(ws, 'room_not_found', 'Nie znaleziono pokoju o tym kodzie.');
+    const account = message.accountToken ? authService.authenticate(message.accountToken) : null;
+    if (message.accountToken && !account) return fail(ws, 'account_session_invalid', 'Zaloguj się ponownie, aby użyć konta.');
+    if (account && [...room.players.values()].some(item => item.accountId === account.id)) {
+      return fail(ws, 'account_already_in_room', 'To konto jest już używane w tym pokoju.');
+    }
     if (room.status !== 'lobby') return fail(ws, 'match_started', 'Ta rozgrywka już trwa.');
     if (room.players.size >= MAX_PLAYERS) return fail(ws, 'room_full', 'Pokój może pomieścić maksymalnie sześć osób.');
-    const { player, token } = createPlayer(room, cleanName(message.name), false);
+    const { player, token } = createPlayer(room, cleanName(message.name), false, account);
     persistRooms();
     bindPlayer(ws, room, player, token);
   }
@@ -436,6 +547,29 @@ function createGameServer(options = {}) {
     const player = [...room.players.values()].find(item => safeEqual(item.tokenHash, digest(token)));
     if (!player) return fail(ws, 'resume_failed', 'Nie można wznowić tej sesji.');
     bindPlayer(ws, room, player, null);
+  }
+
+  function handleAccountLink(ws, message) {
+    const found = playerFor(ws);
+    if (!found) return fail(ws, 'not_in_room', 'Najpierw dołącz do pokoju.');
+    const { room, player } = found;
+    if (typeof message.accountToken !== 'string' || !message.accountToken) {
+      return fail(ws, 'account_session_invalid', 'Zaloguj się, aby połączyć konto.');
+    }
+    const account = authService.authenticate(message.accountToken);
+    if (!account) return fail(ws, 'account_session_invalid', 'Sesja konta wygasła. Zaloguj się ponownie.');
+    if (player.accountId && player.accountId !== account.id) {
+      return fail(ws, 'account_already_linked', 'Ten profil jest już połączony z innym kontem.');
+    }
+    if ([...room.players.values()].some(item => item.id !== player.id && item.accountId === account.id)) {
+      return fail(ws, 'account_already_in_room', 'To konto jest już używane w tym pokoju.');
+    }
+    player.accountId = account.id;
+    player.name = account.name;
+    room.lastActivity = Date.now();
+    persistRooms();
+    sendRoomState(room);
+    send(ws, { type: 'identity.linked', user: account });
   }
 
   function handleReady(ws, message) {
@@ -610,6 +744,7 @@ function createGameServer(options = {}) {
         case 'room.create': return handleCreate(ws, message);
         case 'room.join': return handleJoin(ws, message);
         case 'room.resume': return handleResume(ws, message);
+        case 'player.account.link': return handleAccountLink(ws, message);
         case 'player.ready': return handleReady(ws, message);
         case 'match.start': return handleStart(ws);
         case 'answer.submit': return handleAnswer(ws, message);

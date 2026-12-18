@@ -1,7 +1,7 @@
 {
-  "name": "Kroniki Półki 3.3 — Living World",
+  "name": "Kroniki Półki 3.6 — World Identity",
   "short_name": "Kroniki 3D",
-  "description": "Eksploracja świata 3D, bohater, artefakty, minigry i multiplayer.",
+  "description": "Eksploracja świata 3D, artefakty, konta graczy, minigry i multiplayer.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
